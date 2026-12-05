@@ -1,0 +1,75 @@
+"""Child process for the production evidence-first engine. Publish graph + terminal state atomically."""
+import asyncio
+import json
+import sys
+from pathlib import Path
+
+from . import store
+from .native_build import settings, write_state
+from .native_projection import project
+
+
+async def build(path, token, folder):
+    from ontology_construct.config import AppConfig
+    from ontology_construct.construction.builder import NativeBuilder
+    from ontology_construct.llm.client import OpenAICompatibleChatClient
+    from ontology_construct.models.chunk import Chunk
+
+    config=settings()
+    with store.connection(path) as db:
+        request=json.loads(db.execute('SELECT request FROM model_jobs WHERE token=?',(token,)).fetchone()[0])
+        docs=[store.document(db,k) for k in request['docs']]
+    chunks=[]
+    for doc in docs:
+        offset=0
+        for seq,c in enumerate(doc['chunks']):
+            text=''.join(c.get(k,'') for k in ('before','quote','text','after'))
+            chunks.append(Chunk(id=c['id'],text=text,start_char=offset,end_char=offset+len(text),
+                                token_count=len(text),heading_path=[c['section']],metadata=dict(doc_id=doc['id'],source_name=doc['name'],seq=seq,page=c['page'])))
+            offset+=len(text)+1
+    cfg=AppConfig()
+    cfg.build_quality.require_all_chunks=True
+    cfg.llm.backend='openai'
+    cfg.llm.base_url=config['base_url'].strip()
+    cfg.llm.model=config['model'].strip()
+    cfg.ontology_profiles['default'].ontology_name=request['name']
+    stages={'extract':'按原文抽取','global_brief':'归纳文档','synthesize':'合并业务概念','materialize':'生成实例与关系',
+            'repair':'核对证据','compile_rules':'整理规则','validation':'校验本体','saving':'保存构建结果'}
+    def stage(name,**details):
+        write_state(path,token,status='RUNNING',stage=details.get('message') if details.get('notice')=='model_wait' else stages.get(name,name))
+    client=OpenAICompatibleChatClient(cfg.llm,config.get('api_key','').strip())
+    try:
+        # Read the actual prompt set, excluding macOS resource forks on external drives.
+        from ontology_construct.config import project_root
+        prompts={p.stem:p.read_text() for p in (project_root()/'prompts/native').glob('*.txt') if not p.name.startswith('.')}
+        result=await NativeBuilder(cfg,client=client,on_stage=stage).build(chunks,folder,namespace=token,prompts=prompts,
+                                                                          domain_text='',defer_connectivity=True)
+    finally:
+        await client.aclose()
+    graph=project(result.ontology.model_dump(),result.instances.model_dump(),docs)
+    if not graph['concepts']:
+        raise ValueError('未抽取到有原文依据的本体，请核对材料内容和模型输出')
+    from .ontology import ident
+    info=dict(id=ident('o'),name=request['name'],owner='本地用户',desc=result.ontology.ontologyDesc,version=0,
+              template='KnowKnow 自动构建',engine='evidence_first',model=cfg.llm.model)
+    with store.connection(path,True) as db:
+        info=store.publish(db,info,graph,'模型从材料自动构建',[['+','来源',d['name']] for d in docs])
+        state=dict(status='COMPLETED',stage='已发布',ontology=info,chunks=len(chunks))
+        db.execute('UPDATE model_jobs SET state=? WHERE token=?',(store.dumps(state),token))
+
+
+if __name__=='__main__':
+    path,token,folder=Path(sys.argv[1]),sys.argv[2],Path(sys.argv[3])
+    try:
+        asyncio.run(build(path,token,folder))
+    except Exception as exc:
+        # Keep response bodies, credentials, prompts and source material out of the public error.
+        text=str(exc).lower()
+        message='模型或引擎未完成构建，请检查模型名称、网络或输入文档。'
+        if '401' in text or '403' in text or 'auth' in text:
+            message='模型网关拒绝认证，请检查密钥和模型权限。'
+        elif 'quota' in text or '429' in text:
+            message='模型网关额度或限流阻止了构建。'
+        elif '原文依据' in str(exc):
+            message='模型没有返回可追溯到所选文档的本体。'
+        write_state(path,token,status='FAILED',stage='构建失败',error=message)

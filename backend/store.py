@@ -35,6 +35,7 @@ def init(path):
     path.parent.mkdir(parents=True, exist_ok=True)
     with connection(path, True) as db:
         for ddl in [
+            'CREATE TABLE IF NOT EXISTS model_jobs(token TEXT PRIMARY KEY,request TEXT NOT NULL,state TEXT NOT NULL)',
             'CREATE TABLE IF NOT EXISTS service_jobs(token TEXT PRIMARY KEY,job TEXT NOT NULL,docs TEXT NOT NULL,status TEXT NOT NULL,result TEXT)',
             'CREATE TABLE IF NOT EXISTS requests(id TEXT PRIMARY KEY,body TEXT NOT NULL,result TEXT NOT NULL)',
             'CREATE TABLE IF NOT EXISTS docs(id TEXT PRIMARY KEY,data TEXT NOT NULL,original BLOB)',
@@ -110,6 +111,9 @@ def catalog(db):
         for key in g['docs']:
             associations.setdefault(key,[]).append(owner)
             doc_nodes.setdefault(key,set()).update(n['id'] for n in g['instances'])
+        for n in g['instances']:
+            for cid in n.get('chunks',[]):
+                entities.setdefault(cid,set()).add(n['id'])
         for e in g['edges']:
             for cid in e.get('chunks',[]):
                 entities.setdefault(cid,set()).update((e['source'],e['target']))

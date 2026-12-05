@@ -16,6 +16,7 @@ def apply(graph, body):
         if not key or not value or len(key)>80 or len(value)>1000:
             raise ValueError('属性名或属性值为空或过长')
         n.setdefault('props',{})[key]=value
+        n.get('propChunks',{}).pop(key,None)
         return f"{n['name']} · {key} = {value}"
     if op=='delete-node':
         graph['instances'].remove(n)
@@ -30,9 +31,12 @@ def apply(graph, body):
             raise ValueError('没有找到指定方向的关系')
         graph['edges']=[e for e in graph['edges'] if e not in matches]
         return f"移除关系：{n['name']} —{body['label']}→ {target['name']}"
-    if n['type']!=target['type']:
+    if n.get('concept',n['type'])!=target.get('concept',target['type']):
         raise ValueError('仅能合并类型相同的实例')
     target['aliases']=sorted(set(target.get('aliases',[])+n.get('aliases',[])+[n['name']]))
+    inherited={k:v for k,v in n.get('propChunks',{}).items() if k not in target.get('props',{})}
+    target['propChunks']={**inherited,**target.get('propChunks',{})}
+    target['chunks']=list(dict.fromkeys(target.get('chunks',[])+n.get('chunks',[])))
     target['props']={**n.get('props',{}),**target.get('props',{})}
     graph['instances'].remove(n)
     merged={}

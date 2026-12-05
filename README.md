@@ -14,11 +14,20 @@ python3 run.py --open
 
 默认路径需要 Python 3.9 或更高版本。前端资源已随项目附带，无需 npm 构建、模型账号或 Docker。解析 PDF 还需要 Poppler 的 `pdftotext` 在 PATH 中，本机已验证。扫描 PDF 请先做 OCR。服务只监听本机回环地址，面向单机单用户。
 
-## 走通第一份自己的材料
+## 上传文档，使用已有模型引擎自动构建
+
+1. 打开 `config/model.local.json`，填写 `base_url`、`model` 和 `api_key`。填写提供商给出的 Chat Completions 网关根地址，例如 `https://你的网关/v1`，程序会追加 `/chat/completions`。模型名称使用该网关的部署名。本机免鉴权服务可留空密钥。保存后回到首页点击 **上传文档，自动构建** 即可读取新配置。
+2. 选择一份或多份文档，点 **开始自动构建**。工作台保存原件并按页/段切分，将带原有 chunk ID 的材料送入 `knowknow-local-dev/ontology_ai/app/unstructured/backend` 的 `NativeBuilder`。该引擎向配置的模型提取和归并概念、属性、实例及关系。完成后自动发布一个本体版本。构建期间可切换对话或刷新。
+3. 点 **查看本体** 查看概念和实例图，或点 **用它提问**。系统依据选定版本检索图谱与来源片段，并请模型给出带逐字引文的回答。服务端检查引用 ID 和引文是否能在该片段找到。点引用编号，再点 **在文件库中打开**，可核对解析正文；上传原件也可下载。引文匹配只确认出处，业务结论仍可对照上下文判断。
+4. 模型请求或材料抽取失败时，对话显示失败状态。问答生成失败时会显示提示，并保留可以核对的检索结果。一个纯规范文档可以只产生概念和类型关系，实例数量取决于材料中是否存在具体对象。
+
+本机已经验证可用的引擎解释器为 `~/miniconda3/bin/python3`，`python` 和 `engine_dir` 通常可留空。换机器需准备 Python 3.12+、KnowKnow 非结构化构建源码和其依赖，可在对应解释器中执行 `python -m pip install /path/to/ontology_ai/app/unstructured/backend`，并将 `python` 填为该解释器的绝对路径，`engine_dir` 填为含 `src/` 和 `prompts/` 的 backend 目录。本机工作台直接调用已有引擎，无需单独启动 ontology_ai HTTP 服务。新检出项目时先复制 `config/model.example.json` 为 `config/model.local.json`。私有配置不纳入 Git，浏览器只接收是否已配置的标志；填写密钥和地址后，所选材料会发送到该网关。
+
+## 使用本地规则构建
 
 1. 在「文件库」上传 UTF-8 文本，例如保存下面两行到一个 TXT 文件。文件详情可以核对切分结果和下载原件。
 2. 到「本体管理」点「在对话中新建本体」，输入 `新建「星河验收本体」`，在收集表中核对名称，勾选刚上传的材料。
-3. 点「抽取并核对」，检查候选关系。可以取消某条关系或先点「试问草案」。确认构建后点「用它提问」。
+3. 构建引擎选「本地规则」，点「抽取并核对」，检查候选关系。可以取消某条关系或先点「试问草案」。确认构建后点「用它提问」。
 4. 输入「星河验收依赖什么？」。点路径编号会定位到画布，点引用编号可以查看该页原文，继续跳到文件详情。
 5. 在同一对话输入 `把「蓝杉平台」改名为「蓝杉验收平台」`。确认提案后，在「本体管理 → 版本」回退可以生成新的历史版本。
 
@@ -41,7 +50,7 @@ python3 run.py --open
 
 本地抽取识别明确的关系句、逗号或制表符分隔的三元组、箭头流程及条件句。支持 TXT、Markdown、CSV、TSV、JSON、DOCX、XLSX、PPTX 和带文本层的 PDF，单文件上限 16 MiB。没有识别出关系的正文仍能按原文检索。默认问答使用图谱遍历和词项匹配，适合可追溯的事实查询。自定义 Agent 的基础能力和只读权限决定它可以执行的操作。
 
-## 接入已有 ontology_ai
+## 可选的旧版 FAST/DEEP HTTP 接口
 
 若已在本机部署 knowknow-local-dev 中的 ontology_ai，可在启动工作台前设置服务地址和该服务要求的租户、用户标识。地址只接受本机 HTTP 根地址。
 
@@ -59,6 +68,8 @@ KNOWKNOW_ONTOLOGY_URL=http://127.0.0.1:8000 KNOWKNOW_TENANT_ID=local KNOWKNOW_US
 | `backend/store.py` | 建库、初始数据、事务、记录修订号和版本快照 |
 | `backend/documents.py`、`backend/knowknow_engine/` | 文件解析及从 knowknow-knowledge-engineering 移植的切分、带权 RRF、按文档去重 |
 | `backend/ontology.py`、`backend/instance_edits.py` | 依据 v3 材料规则和实际摘录生成候选关系、合并、编辑与回退 |
+| `backend/native_build.py`、`backend/native_worker.py`、`backend/native_projection.py` | 模型任务调度、复用 NativeBuilder、向工作台投射概念/实例图和来源片段 |
+| `backend/model_qa.py` | 基于所选图谱和召回原文的模型问答与引文校验 |
 | `backend/ontology_service.py` | 既有 ontology_ai 任务协议与本地概念层的转换 |
 | `backend/retrieval.py`、`backend/graph_query.py` | 限定本体范围的图谱与原文检索、路径和引用 |
 | `web/` | 1205 页面结构、样式和本地图形库。画布在 `js/graph.js`，文件库在 `js/library.js`，编辑表单在 `js/schema.js`，接口和流程在 `js/service.js` 与 `js/workflows.js`。 |
@@ -66,7 +77,7 @@ KNOWKNOW_ONTOLOGY_URL=http://127.0.0.1:8000 KNOWKNOW_TENANT_ID=local KNOWKNOW_US
 | `data/workbench.sqlite3` | 运行时数据，含上传原件、项目、Agent、对话与所有已保存版本 |
 | `tests/` | 后端回归与真实浏览器端到端测试 |
 
-备份或迁移时，停止服务后复制整个 `data/`。可通过 `--data-dir 路径` 指定独立数据库目录。调整初始样例只影响新建库；已有数据的结构变更应在建库逻辑中做迁移。正常运行时没有对原 HTML、v3、work 或旧代码目录的路径依赖。
+备份或迁移时，停止服务后复制整个 `data/`。可通过 `--data-dir 路径` 指定独立数据库目录。调整初始样例只影响新建库；已有数据的结构变更应在建库逻辑中做迁移。规则构建可独立运行。模型自动构建会读取配置指定的 NativeBuilder 源码。
 
 ## 验证
 
@@ -83,3 +94,9 @@ NODE_PATH=../knowknow-local-dev/knowknow-webui/node_modules node tests/browser.c
 ```
 
 浏览器用例覆盖从上传下载、试问、确认构建到引用跳转、发布版本、回退和刷新恢复。也验证实例改名、项目归属和自定义 Agent 的持久化。后端测试还覆盖方向性检索、多本体范围、文件格式、版本冲突及上游任务协议。上游协议测试使用固定返回值，实际 FAST/DEEP 生成需要另外运行已配置的 ontology_ai 服务。
+
+自动构建的浏览器回归使用真实 NativeBuilder 和本机测试网关，覆盖模型接口、图谱生成、自动发布、问答与点击原文。测试使用临时配置和数据库。
+
+```sh
+NODE_PATH=../knowknow-local-dev/knowknow-webui/node_modules node tests/model_flow.cjs
+```

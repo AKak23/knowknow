@@ -32,7 +32,7 @@ function renderBuild(t) {
   const b = t.build;
   bodyOf(
     t
-  ).innerHTML = `<div class="intake"><p class="lead">从材料构建本体</p><label class="field"><span>本体名称</span><input data-build="name" maxlength="80" value="${esc(
+  ).innerHTML = `<div class="intake"><p class="lead">从材料构建本体</p>${t.error?'<p class="note">'+esc(t.error)+'</p>':''}${modelBuild?'<p class="muted sm">模型自动构建会将所选正文发送到配置的网关并自动发布。</p>':''}<label class="field"><span>本体名称</span><input data-build="name" maxlength="80" value="${esc(
     b.name
   )}"></label>
     <label class="field"><span>构建方式</span><select data-build="template">${options(
@@ -40,14 +40,14 @@ function renderBuild(t) {
       b.template
     )}</select></label>
     ${
-      serviceBuild
+      (serviceBuild || modelBuild)
         ? `<label class="field"><span>构建引擎</span><select data-build="mode">${options(
             [
               ['local', '本地规则'],
-              ['FAST', 'ontology_ai · FAST'],
-              ['DEEP', 'ontology_ai · DEEP'],
+              ...(modelBuild ? [['native','模型自动构建（原文证据）']] : []),
+              ...(serviceBuild ? [['FAST','ontology_ai · FAST'],['DEEP','ontology_ai · DEEP']] : []),
             ],
-            b.mode || 'local'
+            b.mode || (modelBuild?'native':'local')
           )}</select></label>`
         : ''
     }
@@ -72,6 +72,27 @@ async function watchBuild(t) {
   const req = t.serviceRequest;
   try {
     bodyOf(t).textContent = '正在连接本机 ontology_ai…';
+    if(req.mode==='native'){
+      await api('model-build',req);
+      while(true){
+        const state=await api('model-status',{token:req.requestId});
+        bodyOf(t).textContent='自动构建 · '+state.stage;
+        if(state.status==='COMPLETED'){
+          const o=state.ontology;
+          t.done={owner:o.id,title:o.name+' v'+o.version+' 已发布 · '+state.chunks+' 个原文片段、'+o.concepts+' 个概念、'+o.instances+' 个实例、'+o.relations+' 条关系'};
+          delete t.serviceRequest; delete t.build;
+          await storeChat(chatOf(t.id)); await refresh(); renderTurn(t); calculateRuns(); renderSide(); return;
+        }
+        if(state.status==='FAILED'){
+          delete t.serviceRequest;
+          t.error=state.error;
+          renderBuild(t);
+
+          await storeChat(chatOf(t.id)); return;
+        }
+        await new Promise(resolve=>setTimeout(resolve,1200));
+      }
+    }
     await api('service-build', req);
     while (true) {
       const s = await api('service-status', { token: req.requestId });
@@ -270,8 +291,10 @@ ACTIONS['review-build'] = (b) =>
     if (!docs.length) throw Error('请勾选来源材料，上传文件或填写业务事实');
     await refresh();
     const payload = { name: draft.name, template: draft.template, note: draft.note, docs };
-    if (draft.mode && draft.mode !== 'local') {
-      t.serviceRequest = { ...payload, mode: draft.mode, requestId: t.id };
+    delete t.error;
+    const mode=draft.mode || (modelBuild?'native':'local');
+    if (mode !== 'local') {
+      t.serviceRequest = { ...payload, mode, requestId: 'job_'+crypto.randomUUID() };
       await storeChat(chatOf(t.id));
       watchBuild(t);
     } else await preview(t, payload);
@@ -448,4 +471,32 @@ ACTIONS['inspect-field'] = (b) => {
   if (!N[id]) return toast('此记录已从当前版本移除');
   if (b.dataset.kind === 'concept') focusConcept(id);
   else focusEntity(id);
+};
+
+ACTIONS['automatic-upload']=async()=>{
+  const data=await api('catalog');
+  if(!data.modelBuild){
+    return modal('配置自动构建模型','<p>在项目的 <code>config/model.local.json</code> 中填写 base_url、model 和 API Key，保存后再次点击此入口。支持本机和兼容 Chat Completions 的网关。</p>');
+  }
+  modal('上传文档，自动构建',`<form id="automatic-build-form"><label class="field"><span>来源文档</span><input type="file" required multiple name="files" accept=".txt,.md,.csv,.tsv,.json,.docx,.pptx,.xlsx,.pdf"></label><label class="field"><span>本体名称（选填）</span><input name="name" maxlength="80"></label><p class="muted sm">工作台会将所选文档的正文发送给已配置的模型，构建完成后自动发布并保留原文引用。</p><button class="tbtn primary">开始自动构建</button></form>`);
+  const form=$('#automatic-build-form');
+  form.onsubmit=e=>{
+    e.preventDefault();
+    lockedButton(form.querySelector('button'),async()=>{
+      const files=Array.from(form.elements.files.files);
+      const name=form.elements.name.value.trim() || files[0].name.replace(/\.[^.]+$/,'').slice(0,76)+'本体';
+      const c=newChat(null,{mode:'build'}),t=addTurn('自动构建「'+name+'」','build',{agent:'build'});
+      $('#dlg').close();
+      t.build={name,template:'blank',note:'',docs:[],mode:'native'};
+      try{
+        for(const f of files){
+          bodyOf(t).textContent='上传并切分 '+f.name;
+          t.build.docs.push(await uploadFile(f));
+        }
+        await refresh();
+        t.serviceRequest={name,docs:t.build.docs,mode:'native',requestId:'job_'+crypto.randomUUID()};
+        await storeChat(c); await watchBuild(t);
+      }catch(err){t.error=err.message;renderBuild(t);showError(err);await storeChat(c);}
+    }).catch(showError);
+  };
 };

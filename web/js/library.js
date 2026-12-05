@@ -140,7 +140,22 @@ function renderFilesPage(chunk) {
     <div class="ftable" role="listbox" aria-label="文件"><div class="fhead"><span>文件</span><span>关联本体</span><span>所属项目</span><span>状态</span></div>
     ${rows.map(d=>`<button class="frow${sel===d?' on':''}" role="option" data-act="file" data-id="${esc(d.id)}" aria-selected="${sel===d}"><span class="fname"><span class="kind mono k-${esc(d.kind.toLowerCase())}">${esc(d.kind)}</span><span class="ell"><b title="${esc(d.name)}">${esc(d.name)}</b><small class="mono">${esc(d.size)} · ${d.chunkCount} 片段 · ${d.entities} 实体</small></span></span><span class="fonts">${d.onts.map(id=>`<span class="chip sm">${esc(ontNameOf(id))}</span>`).join('')||'<span class="muted sm">未关联</span>'}</span><span class="fonts">${projectTags(d)}</span><span class="fst ${d.status==='ready'?'ok':''}"><i></i>${d.status==='parsing'?d.progress+'%':libStatus[d.status]}</span></button>`).join('')||'<p class="empty inline">没有匹配的文件</p>'}
     </div></section><aside class="fdetail" aria-label="文件详情">${sel?fileDetail(sel,chunk):'<div class="empty inline">当前筛选下没有文件</div>'}</aside></div>`;
-  if(chunk){const el=$(`.chunk[data-c="${chunk}"]`);if(el){el.scrollIntoView({block:'center'});flash(el);}}
+  if (!chunk) return;
+  const el = $(`.chunk[data-c="${CSS.escape(chunk)}"]`);
+  if (!el) return;
+  const body = el.querySelector('.ctext');
+  const quotation = STATE.citationQuote;
+  if (body && quotation?.id === chunk) {
+    const text = body.textContent;
+    const start = text.indexOf(quotation.text);
+    if (start >= 0) {
+      const mark = document.createElement('mark');
+      mark.textContent = quotation.text;
+      body.replaceChildren(text.slice(0, start), mark, text.slice(start + quotation.text.length));
+    }
+  }
+  el.scrollIntoView({block: 'center'});
+  flash(el);
 }
 function uploadDialog(files=[],project=library.project) {
   library.uploadProject=project;

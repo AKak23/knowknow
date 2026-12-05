@@ -1012,3 +1012,5 @@ body.reduce .spin{border-top-color:var(--lime);border-right-color:var(--lime)}
 .project-location{flex-wrap:wrap;border-top:1px solid var(--line);padding:16px 0}.project-location h2{flex:1;font-size:16px}.project-location .link{display:inline-flex;align-items:center;font-size:12px}
 .project-pick{max-height:40vh;overflow:auto;margin:14px 0}.project-pick label{display:flex;align-items:center;gap:9px;padding:9px 2px;border-bottom:1px solid var(--line);cursor:pointer}.project-pick small{margin-left:auto;color:var(--tx4)}.project-pick input{accent-color:var(--lime)}
 .relation-ends{display:grid;grid-template-columns:minmax(0,1fr) 18px minmax(0,1fr);align-items:end;gap:8px}.relation-ends>.ico{margin-bottom:12px}.relation-ends .field{min-width:0}.relation-ends select{width:100%}
+
+.chunk .ctext { white-space: pre-wrap; }

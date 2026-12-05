@@ -56,7 +56,7 @@ function scopeKey(ids) {
       const d = DATASETS[owner], prefix = i ? owner + '_' : '';
       for (const n of d.concepts) combined.concepts.push({ ...n, owner, id: prefix + n.id });
       for (const e of d.schema) combined.schema.push({ ...e, owner, id: prefix + e.id, source: prefix + e.source, target: prefix + e.target });
-      for (const k of ['instances', 'pnodes']) for (const n of d[k]) combined[k].push({ ...n, owner, concept: prefix + TYPES[n.type].concept });
+      for (const k of ['instances', 'pnodes']) for (const n of d[k]) combined[k].push({ ...n, owner, concept: prefix + (n.concept || TYPES[n.type].concept) });
       for (const k of ['edges', 'pedges']) for (const e of d[k]) combined[k].push({ ...e, owner, schema: prefix + e.schema });
     });
     DATASETS[key] = combined;

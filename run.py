@@ -9,7 +9,7 @@ import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote, unquote, urlsplit
-from backend import store, documents, ontology, retrieval, ontology_service
+from backend import store, documents, ontology, retrieval, ontology_service, native_build
 
 WEB=store.ROOT/'web'
 FILE_LIMIT=16*1024**2
@@ -56,12 +56,16 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError('每个文件最大 16 MiB')
                 doc=documents.parse(name,raw)
                 doc.update(projects=data.get('projects',[]),updated=store.now())
+            if post and path in ('/api/model-build','/api/model-status'):
+                result=(self.server.jobs.submit(data) if path.endswith('build') else self.server.jobs.status(data['token']))
+                return self.reply(200,store.dumps(result).encode())
             with store.connection(self.server.db,post and path not in ('/api/query',)) as db:
                 if not post and path=='/api/health':
                     result={'status':'ok','app':'knowknow-workbench','database':str(self.server.db.resolve())}
                 elif not post and path=='/api/catalog':
                     result=store.catalog(db)
                     result['serviceBuild']=bool(ontology_service.configured_url())
+                    result['modelBuild']=native_build.ready()
                 elif not post and path.startswith('/api/original/'):
                     r=db.execute('SELECT data,original FROM docs WHERE id=?',(path.split('/')[-1],)).fetchone()
                     if not r or r['original'] is None:
@@ -100,6 +104,9 @@ class Handler(BaseHTTPRequestHandler):
                     result={'rev':store.record(db,data['kind'],data['id'],data['rev'],data['data'])}
                 else:
                     return self.reply(404,b'{"error":"Unknown endpoint"}')
+            if path=='/api/query' and result.get('modelGraph'):
+                from backend.model_qa import synthesize
+                synthesize(data['question'],result)
             self.reply(200,store.dumps(result).encode())
         except (BrokenPipeError, ConnectionResetError):
             return
@@ -147,6 +154,7 @@ def main():
         parser.exit(1,f'端口 {args.port} 已被占用，可使用 --port 指定其他端口。\n')
     with httpd as server:
         server.db=path
+        server.jobs=native_build.Jobs(path)
         url=f'http://127.0.0.1:{server.server_port}/'
         print(f'KnowKnow 工作台 {url}\n数据文件 {path}\n按 Ctrl+C 停止。',flush=True)
         if args.open:

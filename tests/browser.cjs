@@ -9,7 +9,7 @@ const assert = require('node:assert/strict');
   const server = spawn(
     'python3',
     ['-u', path.resolve(__dirname, '../run.py'), '--port', '0', '--data-dir', dir],
-    { stdio: ['ignore', 'pipe', 'pipe'] }
+    { stdio: ['ignore', 'pipe', 'pipe'], env:{...process.env,KNOWKNOW_MODEL_CONFIG:path.join(dir,'unconfigured.json')} }
   );
   let browser;
   try {

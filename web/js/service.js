@@ -3,7 +3,7 @@ const revisions = new Map(),
   savedRecords = new Map(),
   pendingWrites = new Map();
 const AGENT_RUNS = [];
-let serviceBuild = false;
+let serviceBuild = false, modelBuild = false;
 
 async function api(path, body, signal) {
   const options =
@@ -89,7 +89,7 @@ function calculateRuns() {
 }
 async function refresh(initial = false) {
   const data = await api('catalog');
-  serviceBuild = data.serviceBuild;
+  serviceBuild = data.serviceBuild; modelBuild = data.modelBuild;
   const active = CUR_DS || 'o1';
   ONTS.splice(0, ONTS.length, ...data.ontologies);
   DOCS.splice(0, DOCS.length, ...data.docs);
@@ -209,7 +209,9 @@ function renderAnswer(t) {
   const versions = Object.entries(t.answer.versions)
     .map(([id, v]) => esc(ontNameOf(id)) + ' v' + v)
     .join(' · ');
-  body.innerHTML = `<p class="lead">${esc(
+  const cited=(id,quote)=>citeBtn(id,t.A.chunks.indexOf(id)+1,quote);
+  const claims=(t.answer.claims || []).map(x=>`<p class="lead">${esc(x.text)} ${cited(x.source,x.quote)}</p><p class="muted sm">“${esc(x.quote)}”</p>`).join('');
+  body.innerHTML = `${claims}${t.answer.modelNotice?'<p class="note">'+esc(t.answer.modelNotice)+'</p>':''}<p class="lead">${esc(
     fields.length
       ? '查询到以下本体记录。'
       : t.answer.summary || '检索到 ' + t.A.chunks.length + ' 段相关原文。'
@@ -220,7 +222,7 @@ function renderAnswer(t) {
           f.owner
         )}" data-id="${esc(f.node)}" data-kind="${esc(f.kind)}">${esc(f.name)}</button> ${esc(f.key)} · ${esc(
           f.value
-        )}</p>`
+        )} ${(f.chunks || []).map(id=>cited(id)).join(' ')}</p>`
     )
     .join('')}<ol class="deps">${rows
     .map((r, i) => {

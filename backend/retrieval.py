@@ -109,20 +109,38 @@ def query(db, body):
     results=[]
     versions={}
     fields=[]
+    model_graph=False
     for owner in scopes:
         hits,info=search_one(db,owner,q)
         _,graph=published(db,owner)
+        model_graph |= info.get('engine')=='evidence_first'
+        evidence_fields = []
+        def add_field(node,kind,key,value,refs):
+            item=dict(owner=owner,node=node['id'],kind=kind,name=node['name'],key=key,value=value)
+            fields.append(item)
+            if refs:
+                evidence_fields.append((item,refs))
         for n in graph['instances']:
             if n['name'] not in q and not any(a in q for a in n.get('aliases',[])):
                 continue
             for key,value in n.get('props',{}).items():
                 if key in q or '属性' in q:
-                    fields.append(dict(owner=owner,node=n['id'],kind='instance',name=n['name'],key=key,value=value))
+                    add_field(n,'instance',key,value,n.get('propChunks',{}).get(key,[]))
         for c in graph['concepts']:
-            if c['name'] in q and re.search('定义|概念|含义|是什么|属性',q):
-                fields.append(dict(owner=owner,node=c['id'],kind='concept',name=c['name'],key='概念定义',value=c['def'] or c['name']))
+            if (c['name'] in q and re.search('定义|概念|含义|是什么|属性',q)) or (info.get('engine')=='evidence_first' and re.search('有哪些概念|哪些类型|列出.*概念',q)):
+                add_field(c,'concept','概念定义',c['def'] or c['name'],c.get('chunks',[]))
                 if c['attrs']:
-                    fields.append(dict(owner=owner,node=c['id'],kind='concept',name=c['name'],key='属性',value='、'.join(c['attrs'])))
+                    add_field(c,'concept','属性','、'.join(c['attrs']),c.get('chunks',[]))
+        if evidence_fields:
+            source={c['id']:(key,c) for key in graph['docs'] for c in document(db,key)['chunks']}
+            seen={r['chunk'] for r in hits}
+            for item,refs in evidence_fields:
+                item['chunks']=[k for k in refs if k in source]
+                for k in item['chunks']:
+                    if k not in seen:
+                        key,c=source[k]
+                        hits.append(dict(owner=owner,doc=key,chunk=k,excerpt=c.get('quote') or c.get('text',''),labels=[],relations=[],path=None,mode=''))
+                        seen.add(k)
         results.extend(hits)
         versions[owner]=info['version']
     summary=[]
@@ -152,4 +170,4 @@ def query(db, body):
         if len(groups)==len(scopes):
             shared=set.intersection(*groups)
             summary.append('在命中路径中共同出现的实例有'+'、'.join(sorted(shared))+'。' if shared else '这些本体的命中路径中没有同名实例。')
-    return dict(results=results,versions=versions,fields=fields,summary=' '.join(summary))
+    return dict(results=results,versions=versions,fields=fields,summary=' '.join(summary),modelGraph=model_graph)

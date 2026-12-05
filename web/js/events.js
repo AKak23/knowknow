@@ -22,7 +22,7 @@ const ACTIONS = {
   ask: b => ask(b.dataset.q),
   ent: b => { useTurn(b.closest('.turn')?.id); focusEntity(b.dataset.id, 'thread'); },
   concept: b => { useTurn(b.closest('.turn')?.id); focusConcept(b.dataset.id); },
-  chunk: b => { useTurn(b.closest('.turn')?.id); focusChunk(b.dataset.id, b.closest('.turn') ? 'thread' : 'insp'); },
+  chunk: b => { STATE.citationQuote = b.dataset.quote ? {id: b.dataset.id, text: b.dataset.quote} : null; useTurn(b.closest('.turn')?.id); focusChunk(b.dataset.id, b.closest('.turn') ? 'thread' : 'insp'); },
   path: b => { useTurn(b.closest('.turn')?.id); focusPath(b.dataset.id); },
   edge: b => focusEdge(b.dataset.id),
   overview: b => { useTurn(b.dataset.t); ensurePanel(); overview(true); },

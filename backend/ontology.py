@@ -85,7 +85,7 @@ def add_facts(g, rows):
         label = row['label']
         left,right = RELATIONS[label]
         a,b = node(row['a'],left), node(row['b'],right)
-        pattern = (TYPES[a['type']]['id'],label,TYPES[b['type']]['id'])
+        pattern = (a.get('concept') or TYPES[a['type']]['id'],label,b.get('concept') or TYPES[b['type']]['id'])
         if pattern not in schema:
             s = dict(id=ident('s'),source=pattern[0],label=label,target=pattern[2])
             schema[pattern]=s
@@ -168,6 +168,16 @@ def edit(db, body):
                 e['chunks']=[c for c in e['chunks'] if c not in ids]
                 if not e['chunks']:
                     g['edges'].remove(e)
+        for record in g['instances']+g['concepts']+g['schema']:
+            if 'chunks' in record:
+                record['chunks']=[k for k in record['chunks'] if k not in ids]
+            for key,refs in list(record.get('propChunks',{}).items()):
+                remaining=[k for k in refs if k not in ids]
+                if remaining:
+                    record['propChunks'][key]=remaining
+                else:
+                    record['propChunks'].pop(key)
+                    record.get('props',{}).pop(key,None)
         title='移除来源《'+d['name']+'》'
     elif kind=='schema':
         cs,edges=body['concepts'],body['schema']

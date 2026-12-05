@@ -37,8 +37,8 @@ function conceptTag(id) {
   const n = N[id]; if (!n) return id;
   return `<button type="button" class="ctag t-${n.type}" data-act="concept" data-id="${id}" aria-label="${esc(n.name)}，本体层概念"><i aria-hidden="true"></i>${esc(n.name)}</button>`;
 }
-function citeBtn(id, n) {
-  return `<button type="button" class="cite" data-act="chunk" data-id="${id}" aria-label="原文证据 ${n || ''}：${esc(chunkTitle(id))}">${n || '·'}</button>`;
+function citeBtn(id, n, quote = '') {
+  return `<button type="button" class="cite" data-act="chunk" data-id="${id}" ${quote ? `data-quote="${esc(quote)}"` : ''} aria-label="原文证据 ${n || ''}：${esc(chunkTitle(id))}">${n || '·'}</button>`;
 }
 function citeMap(chunks) { const m = {}; chunks.forEach((c, i) => { m[c] = i + 1; }); return m; }
 /* ---------- helpers ---------- */
@@ -187,7 +187,7 @@ function strataSVG(cls = '') {
     const a = pt(e.source), b = pt(e.target);
     return `<line data-e="${e.id}"${e.sch ? ' class="sch"' : ''} x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}"/>`;
   }).join('');
-  const maps = INSTANCES.map(i => { const a = pt(i.id), b = pt(TYPES[i.type].concept); return `<line class="map" data-m="${i.id}" x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}"/>`; }).join('');
+  const maps = INSTANCES.map(i => { const a = pt(i.id), b = pt(conceptOf(i)); return `<line class="map" data-m="${i.id}" x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}"/>`; }).join('');
   const inst = INSTANCES.map((n, k) => {
     const [x, y] = pt(n.id), c = TYPES[n.type].color, sh = TYPES[n.type].shape, st = `style="--k:${k}"`;
     if (sh === 'hex') return `<path data-n="${n.id}" ${st} d="M${x - 4} ${y}L${x - 2} ${y - 3.4}L${x + 2} ${y - 3.4}L${x + 4} ${y}L${x + 2} ${y + 3.4}L${x - 2} ${y + 3.4}Z" fill="${c}"/>`;
@@ -223,6 +223,7 @@ function homeHTML() {
       : refs.length > 1 ? `<p class="kicker"><i class="okdot"></i>参考 ${refs.map(id => esc(ontNameOf(id))).join('、')}</p>` : `<p class="kicker"><i class="okdot" aria-hidden="true"></i>回答只基于 <button class="link" data-act="view" data-v="ontology" data-o="${o.id}">${esc(scopeText())}</button><span class="sep">·</span><span class="mono">${o.concepts} 概念 · ${o.instances} 实例 · ${o.relations} 关系 · ${o.docs} 份原文</span></p>`}
     <div id="homeSlot"></div>
     <div class="home-alt">
+      <button class="ghost" data-act="automatic-upload">${I('layers','s')}上传文档，自动构建</button>
       <button class="ghost" data-act="upload">${I('upload', 's')}${build ? '上传材料' : '上传文件，补充或新建本体'}</button>
       <button class="ghost" data-act="at-agent">${I('at', 's')}${build ? '调用 Agent' : '引用本体或 Agent'}</button>
       ${build ? '' : `<button class="ghost" data-act="browse">${I('layers', 's')}浏览本体结构</button>`}
@@ -460,7 +461,7 @@ function nodeDetail(id) {
   const rule = n.type === 'rule' && n.props?.条件 ? `<div class="rulebox"><div><span>如果</span>${esc(n.props.条件)}</div><div class="ok"><span>通过</span>${esc(n.props.通过)}</div><div class="no"><span>否则</span>${esc(n.props.不通过)}</div><small>${I('hex', 's')}规则在行动执行之前判定 · ${esc(n.props.判定时机)}</small></div>` : '';
   if (rule) ['条件', '通过', '不通过', '判定时机'].forEach(k => delete props[k]);
   return `<div class="dhead" style="--ec:${t.color}">${shapeMark(n.type, 'big')}<h3>${esc(n.name)}</h3><span class="chip">${t.name}</span><span class="chip ghost">L0 实例层</span>${n.proposed && !STATE.committed.has(id) ? '<span class="chip lime">待确认</span>' : ''}</div>
-    <button class="uplink" data-act="concept" data-id="${conceptOf(n)}">${I('up', 's')}所属概念<span class="ctag t-${n.type}"><i></i>${t.name}</span><span class="muted">在本体层查看定义与同类实例</span></button>
+    <button class="uplink" data-act="concept" data-id="${conceptOf(n)}">${I('up', 's')}所属概念<span class="ctag t-${n.type}"><i></i>${esc(N[conceptOf(n)]?.name || t.name)}</span><span class="muted">在本体层查看定义与同类实例</span></button>
     ${rule}
     <div class="dgrid">
       ${Object.keys(props).length ? `<section><h4>属性</h4><dl class="props">${Object.entries(props).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl></section>` : ''}
