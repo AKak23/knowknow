@@ -1,0 +1,7 @@
+"""KnowKnow knowledge-engineering 的本地切分参数。"""
+EMBED_MAX_TOKENS = 512
+UNIT_TOKENS = 400
+UNIT_OVERLAP = 80
+MIN_SECTION_TOKENS = 100
+CHARS_PER_TOKEN = 1.0
+MAX_SENT_CHARS = 300

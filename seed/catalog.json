@@ -1,0 +1,1632 @@
+{
+  "types": {
+    "scenario": {
+      "name": "业务场景",
+      "color": "#7DB4FF",
+      "concept": "C_scenario"
+    },
+    "step": {
+      "name": "业务环节",
+      "color": "#B49BFF",
+      "concept": "C_step"
+    },
+    "system": {
+      "name": "支撑系统",
+      "color": "#FFB65C",
+      "concept": "C_system"
+    },
+    "data": {
+      "name": "数据对象",
+      "color": "#4ED6C1",
+      "concept": "C_data"
+    },
+    "role": {
+      "name": "岗位角色",
+      "color": "#FF8DB0",
+      "concept": "C_role"
+    },
+    "rule": {
+      "name": "业务规则",
+      "color": "#E9C46A",
+      "concept": "C_rule",
+      "shape": "hex",
+      "fill": "#604619",
+      "activeFill": "#795920"
+    },
+    "action": {
+      "name": "行动",
+      "color": "#5FD4F4",
+      "concept": "C_action",
+      "shape": "act",
+      "fill": "#164B60",
+      "activeFill": "#176379"
+    }
+  },
+  "concepts": [
+    {
+      "id": "C_scenario",
+      "type": "scenario",
+      "name": "业务场景",
+      "u": 0.03,
+      "v": 0.5,
+      "def": "面向客户的一类完整业务办理过程，由若干业务环节按顺序组成。",
+      "attrs": [
+        "场景编码",
+        "业务线",
+        "受理渠道"
+      ]
+    },
+    {
+      "id": "C_step",
+      "type": "step",
+      "name": "业务环节",
+      "u": 0.3,
+      "v": 0.1,
+      "def": "业务场景中可独立交接的办理步骤，环节之间存在前后置顺序。",
+      "attrs": [
+        "环节序号",
+        "时限要求",
+        "责任岗位"
+      ]
+    },
+    {
+      "id": "C_action",
+      "type": "action",
+      "name": "行动",
+      "u": 0.64,
+      "v": 0.1,
+      "def": "改变业务对象状态的操作。行动由环节触发，执行前必须通过判定它的业务规则。",
+      "attrs": [
+        "执行系统",
+        "输入",
+        "状态变化",
+        "前置规则"
+      ]
+    },
+    {
+      "id": "C_rule",
+      "type": "rule",
+      "name": "业务规则",
+      "u": 0.97,
+      "v": 0.1,
+      "def": "在行动执行之前进行的判定，由条件表达式和判定结果组成：通过才允许执行，不通过则进入例外处理。",
+      "attrs": [
+        "条件",
+        "通过",
+        "不通过",
+        "判定时机"
+      ]
+    },
+    {
+      "id": "C_system",
+      "type": "system",
+      "name": "支撑系统",
+      "u": 0.76,
+      "v": 0.52,
+      "def": "承载业务环节处理逻辑的 IT 系统或平台，系统之间可相互调用。",
+      "attrs": [
+        "系统编码",
+        "负责部门",
+        "对外接口",
+        "状态"
+      ]
+    },
+    {
+      "id": "C_data",
+      "type": "data",
+      "name": "数据对象",
+      "u": 0.52,
+      "v": 0.92,
+      "def": "在环节之间流转、由系统管理的业务数据实体。",
+      "attrs": [
+        "对象编码",
+        "主键",
+        "归属系统"
+      ]
+    },
+    {
+      "id": "C_role",
+      "type": "role",
+      "name": "岗位角色",
+      "u": 0.14,
+      "v": 0.92,
+      "def": "执行业务环节的人员岗位。",
+      "attrs": [
+        "岗位编码",
+        "所属单位"
+      ]
+    }
+  ],
+  "schema": [
+    {
+      "id": "s1",
+      "source": "C_scenario",
+      "target": "C_step",
+      "label": "包含"
+    },
+    {
+      "id": "s2",
+      "source": "C_step",
+      "target": "C_system",
+      "label": "依赖"
+    },
+    {
+      "id": "s3",
+      "source": "C_system",
+      "target": "C_system",
+      "label": "调用"
+    },
+    {
+      "id": "s4",
+      "source": "C_step",
+      "target": "C_data",
+      "label": "产出"
+    },
+    {
+      "id": "s5",
+      "source": "C_role",
+      "target": "C_step",
+      "label": "执行"
+    },
+    {
+      "id": "s6",
+      "source": "C_data",
+      "target": "C_role",
+      "label": "派发至"
+    },
+    {
+      "id": "s7",
+      "source": "C_step",
+      "target": "C_step",
+      "label": "后续"
+    },
+    {
+      "id": "s9",
+      "source": "C_system",
+      "target": "C_data",
+      "label": "管理"
+    },
+    {
+      "id": "s10",
+      "source": "C_step",
+      "target": "C_action",
+      "label": "触发"
+    },
+    {
+      "id": "s11",
+      "source": "C_rule",
+      "target": "C_action",
+      "label": "判定"
+    },
+    {
+      "id": "s12",
+      "source": "C_action",
+      "target": "C_system",
+      "label": "调用"
+    }
+  ],
+  "ontologies": [
+    {
+      "id": "o1",
+      "name": "家庭宽带业务本体",
+      "version": 3,
+      "status": "ready",
+      "concepts": 7,
+      "instances": 24,
+      "relations": 27,
+      "docs": 4,
+      "updated": "11月21日 16:40",
+      "owner": "王工",
+      "template": "运营商业务流程模板",
+      "desc": "覆盖家庭宽带装机、报修、续费三个场景的办理环节、规则与行动、支撑系统与数据对象。"
+    },
+    {
+      "id": "o2",
+      "name": "政企专线开通本体",
+      "version": 5,
+      "status": "ready",
+      "concepts": 7,
+      "instances": 64,
+      "relations": 132,
+      "docs": 9,
+      "updated": "11月09日",
+      "owner": "李工",
+      "desc": "政企专线从商机到开通的流程、系统与资源依赖。"
+    }
+  ],
+  "graphs": {
+    "o1": {
+      "concepts": [
+        {
+          "id": "C_scenario",
+          "type": "scenario",
+          "name": "业务场景",
+          "u": 0.03,
+          "v": 0.5,
+          "def": "面向客户的一类完整业务办理过程，由若干业务环节按顺序组成。",
+          "attrs": [
+            "场景编码",
+            "业务线",
+            "受理渠道"
+          ]
+        },
+        {
+          "id": "C_step",
+          "type": "step",
+          "name": "业务环节",
+          "u": 0.3,
+          "v": 0.1,
+          "def": "业务场景中可独立交接的办理步骤，环节之间存在前后置顺序。",
+          "attrs": [
+            "环节序号",
+            "时限要求",
+            "责任岗位"
+          ]
+        },
+        {
+          "id": "C_action",
+          "type": "action",
+          "name": "行动",
+          "u": 0.64,
+          "v": 0.1,
+          "def": "改变业务对象状态的操作。行动由环节触发，执行前必须通过判定它的业务规则。",
+          "attrs": [
+            "执行系统",
+            "输入",
+            "状态变化",
+            "前置规则"
+          ]
+        },
+        {
+          "id": "C_rule",
+          "type": "rule",
+          "name": "业务规则",
+          "u": 0.97,
+          "v": 0.1,
+          "def": "在行动执行之前进行的判定，由条件表达式和判定结果组成：通过才允许执行，不通过则进入例外处理。",
+          "attrs": [
+            "条件",
+            "通过",
+            "不通过",
+            "判定时机"
+          ]
+        },
+        {
+          "id": "C_system",
+          "type": "system",
+          "name": "支撑系统",
+          "u": 0.76,
+          "v": 0.52,
+          "def": "承载业务环节处理逻辑的 IT 系统或平台，系统之间可相互调用。",
+          "attrs": [
+            "系统编码",
+            "负责部门",
+            "对外接口",
+            "状态"
+          ]
+        },
+        {
+          "id": "C_data",
+          "type": "data",
+          "name": "数据对象",
+          "u": 0.52,
+          "v": 0.92,
+          "def": "在环节之间流转、由系统管理的业务数据实体。",
+          "attrs": [
+            "对象编码",
+            "主键",
+            "归属系统"
+          ]
+        },
+        {
+          "id": "C_role",
+          "type": "role",
+          "name": "岗位角色",
+          "u": 0.14,
+          "v": 0.92,
+          "def": "执行业务环节的人员岗位。",
+          "attrs": [
+            "岗位编码",
+            "所属单位"
+          ]
+        }
+      ],
+      "schema": [
+        {
+          "id": "s1",
+          "source": "C_scenario",
+          "target": "C_step",
+          "label": "包含"
+        },
+        {
+          "id": "s2",
+          "source": "C_step",
+          "target": "C_system",
+          "label": "依赖"
+        },
+        {
+          "id": "s3",
+          "source": "C_system",
+          "target": "C_system",
+          "label": "调用"
+        },
+        {
+          "id": "s4",
+          "source": "C_step",
+          "target": "C_data",
+          "label": "产出"
+        },
+        {
+          "id": "s5",
+          "source": "C_role",
+          "target": "C_step",
+          "label": "执行"
+        },
+        {
+          "id": "s6",
+          "source": "C_data",
+          "target": "C_role",
+          "label": "派发至"
+        },
+        {
+          "id": "s7",
+          "source": "C_step",
+          "target": "C_step",
+          "label": "后续"
+        },
+        {
+          "id": "s9",
+          "source": "C_system",
+          "target": "C_data",
+          "label": "管理"
+        },
+        {
+          "id": "s10",
+          "source": "C_step",
+          "target": "C_action",
+          "label": "触发"
+        },
+        {
+          "id": "s11",
+          "source": "C_rule",
+          "target": "C_action",
+          "label": "判定"
+        },
+        {
+          "id": "s12",
+          "source": "C_action",
+          "target": "C_system",
+          "label": "调用"
+        }
+      ],
+      "instances": [
+        {
+          "id": "i_repair",
+          "type": "scenario",
+          "name": "故障报修",
+          "u": 0.03,
+          "v": 0.05,
+          "ctx": true,
+          "props": {
+            "场景编码": "SC-FBB-07",
+            "业务线": "家庭宽带",
+            "受理渠道": "10086 / App"
+          }
+        },
+        {
+          "id": "i_nms",
+          "type": "system",
+          "name": "网管系统",
+          "u": 0.19,
+          "v": 0.05,
+          "ctx": true,
+          "props": {
+            "系统编码": "SYS-NMS-01",
+            "负责部门": "网络运维中心",
+            "状态": "在用"
+          }
+        },
+        {
+          "id": "i_install",
+          "type": "scenario",
+          "name": "家庭宽带装机",
+          "u": 0.47,
+          "v": 0.05,
+          "props": {
+            "场景编码": "SC-FBB-01",
+            "业务线": "家庭宽带",
+            "受理渠道": "营业厅 / 线上 / 外呼",
+            "平均时长": "2.6 天"
+          }
+        },
+        {
+          "id": "i_billing",
+          "type": "system",
+          "name": "计费系统",
+          "u": 0.76,
+          "v": 0.05,
+          "ctx": true,
+          "props": {
+            "系统编码": "SYS-BIL-02",
+            "负责部门": "计费结算中心",
+            "状态": "在用",
+            "触发时机": "—"
+          }
+        },
+        {
+          "id": "i_renew",
+          "type": "scenario",
+          "name": "宽带续费",
+          "u": 0.96,
+          "v": 0.05,
+          "ctx": true,
+          "props": {
+            "场景编码": "SC-FBB-04",
+            "业务线": "家庭宽带",
+            "受理渠道": "线上 / 营业厅"
+          }
+        },
+        {
+          "id": "i_accept",
+          "type": "step",
+          "name": "受理建单",
+          "u": 0.05,
+          "v": 0.3,
+          "props": {
+            "环节序号": "01",
+            "时限要求": "受理后 2 小时内建单",
+            "责任岗位": "营业员"
+          }
+        },
+        {
+          "id": "i_check",
+          "type": "step",
+          "name": "资源核查",
+          "u": 0.27,
+          "v": 0.3,
+          "props": {
+            "环节序号": "02",
+            "时限要求": "4 小时",
+            "校验内容": "地址覆盖 · 可用光端口"
+          }
+        },
+        {
+          "id": "i_dispatch",
+          "type": "step",
+          "name": "工单派发",
+          "u": 0.49,
+          "v": 0.3,
+          "props": {
+            "环节序号": "03",
+            "时限要求": "30 分钟",
+            "派发规则": "按服务区域"
+          }
+        },
+        {
+          "id": "i_activate",
+          "type": "step",
+          "name": "开通激活",
+          "u": 0.71,
+          "v": 0.3,
+          "props": {
+            "环节序号": "04",
+            "时限要求": "施工完成后 1 小时",
+            "关键动作": "端口配置 · 账号创建"
+          }
+        },
+        {
+          "id": "i_complete",
+          "type": "step",
+          "name": "竣工回单",
+          "u": 0.93,
+          "v": 0.3,
+          "props": {
+            "环节序号": "05",
+            "时限要求": "当日",
+            "回单内容": "光功率测试 · 用户签字"
+          }
+        },
+        {
+          "id": "r_port",
+          "type": "rule",
+          "name": "有可用端口",
+          "u": 0.15,
+          "v": 0.5,
+          "props": {
+            "条件": "可用光端口数 > 0 且 地址已标准化",
+            "通过": "执行「预占光端口」",
+            "不通过": "订单挂起，等待扩容",
+            "判定时机": "资源核查环节"
+          }
+        },
+        {
+          "id": "a_reserve",
+          "type": "action",
+          "name": "预占光端口",
+          "u": 0.42,
+          "v": 0.5,
+          "props": {
+            "执行系统": "资源管理系统",
+            "输入": "标准地址编码 · 订单号",
+            "状态变化": "端口：空闲 → 预占",
+            "前置规则": "有可用端口"
+          }
+        },
+        {
+          "id": "r_power",
+          "type": "rule",
+          "name": "光功率达标",
+          "u": 0.63,
+          "v": 0.5,
+          "props": {
+            "条件": "光功率 ∈ [-27, -8] dBm",
+            "通过": "执行「激活宽带账号」",
+            "不通过": "退回施工，重新熔接",
+            "判定时机": "开通激活环节"
+          }
+        },
+        {
+          "id": "a_activate",
+          "type": "action",
+          "name": "激活宽带账号",
+          "u": 0.885,
+          "v": 0.5,
+          "props": {
+            "执行系统": "服务开通系统",
+            "输入": "端口标识 · 宽带账号",
+            "状态变化": "账号：待开通 → 在用",
+            "前置规则": "光功率达标"
+          }
+        },
+        {
+          "id": "i_crm",
+          "type": "system",
+          "name": "CRM 系统",
+          "u": 0.14,
+          "v": 0.7,
+          "props": {
+            "系统编码": "SYS-CRM-01",
+            "负责部门": "市场经营部 IT",
+            "对外接口": "订单建档 API",
+            "状态": "在用"
+          }
+        },
+        {
+          "id": "i_rms",
+          "type": "system",
+          "name": "资源管理系统",
+          "u": 0.36,
+          "v": 0.7,
+          "props": {
+            "系统编码": "SYS-RMS-03",
+            "负责部门": "网络资源中心",
+            "对外接口": "资源预占接口",
+            "状态": "在用"
+          }
+        },
+        {
+          "id": "i_wfm",
+          "type": "system",
+          "name": "装维调度系统",
+          "u": 0.58,
+          "v": 0.7,
+          "props": {
+            "系统编码": "SYS-WFM-02",
+            "负责部门": "装维服务中心",
+            "对外接口": "派单 / 改约接口",
+            "状态": "在用"
+          }
+        },
+        {
+          "id": "i_sas",
+          "type": "system",
+          "name": "服务开通系统",
+          "u": 0.8,
+          "v": 0.7,
+          "props": {
+            "系统编码": "SYS-SAS-01",
+            "负责部门": "网络运营中心",
+            "对外接口": "配置下发接口",
+            "状态": "在用"
+          }
+        },
+        {
+          "id": "i_app",
+          "type": "system",
+          "name": "装维 App",
+          "u": 0.97,
+          "v": 0.7,
+          "props": {
+            "系统编码": "APP-FLD-01",
+            "负责部门": "装维服务中心",
+            "终端": "Android / iOS",
+            "状态": "在用"
+          }
+        },
+        {
+          "id": "i_order",
+          "type": "data",
+          "name": "装机订单",
+          "u": 0.02,
+          "v": 0.95,
+          "props": {
+            "对象编码": "DO-ORDER",
+            "主键": "订单号",
+            "归属系统": "CRM 系统"
+          }
+        },
+        {
+          "id": "i_addr",
+          "type": "system",
+          "name": "标准地址库",
+          "u": 0.27,
+          "v": 0.95,
+          "props": {
+            "系统编码": "SYS-ADDR-01",
+            "负责部门": "网络资源中心",
+            "状态": "在用"
+          }
+        },
+        {
+          "id": "i_wo",
+          "type": "data",
+          "name": "施工工单",
+          "u": 0.46,
+          "v": 0.95,
+          "props": {
+            "对象编码": "DO-WO",
+            "主键": "工单号",
+            "归属系统": "装维调度系统"
+          }
+        },
+        {
+          "id": "i_tech",
+          "type": "role",
+          "name": "装维人员",
+          "u": 0.64,
+          "v": 0.95,
+          "props": {
+            "岗位编码": "R-FLD-02",
+            "所属单位": "区县装维班组"
+          }
+        },
+        {
+          "id": "i_aaa",
+          "type": "system",
+          "name": "AAA 认证平台",
+          "u": 0.9,
+          "v": 0.95,
+          "props": {
+            "系统编码": "SYS-AAA-01",
+            "负责部门": "网络运营中心",
+            "状态": "在用"
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "e_h1",
+          "source": "i_install",
+          "target": "i_accept",
+          "label": "包含",
+          "schema": "s1"
+        },
+        {
+          "id": "e_h2",
+          "source": "i_install",
+          "target": "i_check",
+          "label": "包含",
+          "schema": "s1"
+        },
+        {
+          "id": "e_h3",
+          "source": "i_install",
+          "target": "i_dispatch",
+          "label": "包含",
+          "schema": "s1"
+        },
+        {
+          "id": "e_h4",
+          "source": "i_install",
+          "target": "i_activate",
+          "label": "包含",
+          "schema": "s1"
+        },
+        {
+          "id": "e_h5",
+          "source": "i_install",
+          "target": "i_complete",
+          "label": "包含",
+          "schema": "s1"
+        },
+        {
+          "id": "e_n1",
+          "source": "i_accept",
+          "target": "i_check",
+          "label": "后续",
+          "schema": "s7",
+          "quiet": true
+        },
+        {
+          "id": "e_n2",
+          "source": "i_check",
+          "target": "i_dispatch",
+          "label": "后续",
+          "schema": "s7",
+          "quiet": true
+        },
+        {
+          "id": "e_n3",
+          "source": "i_dispatch",
+          "target": "i_activate",
+          "label": "后续",
+          "schema": "s7",
+          "quiet": true
+        },
+        {
+          "id": "e_n4",
+          "source": "i_activate",
+          "target": "i_complete",
+          "label": "后续",
+          "schema": "s7",
+          "quiet": true
+        },
+        {
+          "id": "e_d1",
+          "source": "i_accept",
+          "target": "i_crm",
+          "label": "依赖",
+          "schema": "s2",
+          "chunks": [
+            "c1"
+          ]
+        },
+        {
+          "id": "e_d2",
+          "source": "i_check",
+          "target": "i_rms",
+          "label": "依赖",
+          "schema": "s2",
+          "chunks": [
+            "c2"
+          ]
+        },
+        {
+          "id": "e_d3",
+          "source": "i_dispatch",
+          "target": "i_wfm",
+          "label": "依赖",
+          "schema": "s2",
+          "chunks": [
+            "c4"
+          ]
+        },
+        {
+          "id": "e_d4",
+          "source": "i_activate",
+          "target": "i_sas",
+          "label": "依赖",
+          "schema": "s2",
+          "chunks": [
+            "c5"
+          ]
+        },
+        {
+          "id": "e_d5",
+          "source": "i_complete",
+          "target": "i_app",
+          "label": "依赖",
+          "schema": "s2",
+          "chunks": [
+            "c6"
+          ]
+        },
+        {
+          "id": "e_c1",
+          "source": "i_rms",
+          "target": "i_addr",
+          "label": "调用",
+          "schema": "s3",
+          "chunks": [
+            "c3"
+          ]
+        },
+        {
+          "id": "e_c2",
+          "source": "i_sas",
+          "target": "i_aaa",
+          "label": "调用",
+          "schema": "s3",
+          "chunks": [
+            "c5"
+          ]
+        },
+        {
+          "id": "e_o1",
+          "source": "i_accept",
+          "target": "i_order",
+          "label": "产出",
+          "schema": "s4",
+          "chunks": [
+            "c1"
+          ]
+        },
+        {
+          "id": "e_o2",
+          "source": "i_dispatch",
+          "target": "i_wo",
+          "label": "产出",
+          "schema": "s4",
+          "chunks": [
+            "c4"
+          ]
+        },
+        {
+          "id": "e_t1",
+          "source": "i_wo",
+          "target": "i_tech",
+          "label": "派发至",
+          "schema": "s6",
+          "chunks": [
+            "c4"
+          ]
+        },
+        {
+          "id": "e_x1",
+          "source": "i_repair",
+          "target": "i_nms",
+          "label": "依赖",
+          "schema": "s2"
+        },
+        {
+          "id": "e_x3",
+          "source": "i_renew",
+          "target": "i_billing",
+          "label": "依赖",
+          "schema": "s2"
+        },
+        {
+          "id": "e_r1",
+          "source": "r_port",
+          "target": "a_reserve",
+          "label": "判定",
+          "schema": "s11",
+          "chunks": [
+            "c2"
+          ]
+        },
+        {
+          "id": "e_r2",
+          "source": "i_check",
+          "target": "a_reserve",
+          "label": "触发",
+          "schema": "s10",
+          "chunks": [
+            "c2"
+          ]
+        },
+        {
+          "id": "e_r3",
+          "source": "a_reserve",
+          "target": "i_rms",
+          "label": "调用",
+          "schema": "s12",
+          "chunks": [
+            "c2"
+          ]
+        },
+        {
+          "id": "e_r4",
+          "source": "r_power",
+          "target": "a_activate",
+          "label": "判定",
+          "schema": "s11",
+          "chunks": [
+            "c8"
+          ]
+        },
+        {
+          "id": "e_r5",
+          "source": "i_activate",
+          "target": "a_activate",
+          "label": "触发",
+          "schema": "s10",
+          "chunks": [
+            "c5"
+          ]
+        },
+        {
+          "id": "e_r6",
+          "source": "a_activate",
+          "target": "i_sas",
+          "label": "调用",
+          "schema": "s12",
+          "chunks": [
+            "c5"
+          ]
+        }
+      ],
+      "pnodes": [],
+      "pedges": []
+    },
+    "o2": {
+      "concepts": [
+        {
+          "id": "C_scenario",
+          "type": "scenario",
+          "name": "业务场景",
+          "u": 0.03,
+          "v": 0.5,
+          "def": "面向客户的一类完整业务办理过程，由若干业务环节按顺序组成。",
+          "attrs": [
+            "场景编码",
+            "业务线",
+            "受理渠道"
+          ]
+        },
+        {
+          "id": "C_step",
+          "type": "step",
+          "name": "业务环节",
+          "u": 0.3,
+          "v": 0.1,
+          "def": "业务场景中可独立交接的办理步骤，环节之间存在前后置顺序。",
+          "attrs": [
+            "环节序号",
+            "时限要求",
+            "责任岗位"
+          ]
+        },
+        {
+          "id": "C_system",
+          "type": "system",
+          "name": "支撑系统",
+          "u": 0.76,
+          "v": 0.52,
+          "def": "承载业务环节处理逻辑的 IT 系统或平台，系统之间可相互调用。",
+          "attrs": [
+            "系统编码",
+            "负责部门",
+            "对外接口",
+            "状态"
+          ]
+        }
+      ],
+      "schema": [
+        {
+          "id": "s1",
+          "source": "C_scenario",
+          "target": "C_step",
+          "label": "包含"
+        },
+        {
+          "id": "s2",
+          "source": "C_step",
+          "target": "C_system",
+          "label": "依赖"
+        }
+      ],
+      "instances": [
+        {
+          "id": "o2_line",
+          "name": "政企专线开通",
+          "type": "scenario",
+          "u": 0.5,
+          "v": 0.06,
+          "props": {
+            "来源": "政企专线开通流程"
+          }
+        },
+        {
+          "id": "o2_survey",
+          "name": "接入勘查",
+          "type": "step",
+          "u": 0.1,
+          "v": 0.47,
+          "props": {
+            "环节": "接入勘查"
+          }
+        },
+        {
+          "id": "o2_gis",
+          "name": "专线资源系统",
+          "type": "system",
+          "u": 0.1,
+          "v": 0.91,
+          "props": {
+            "支撑环节": "接入勘查"
+          }
+        },
+        {
+          "id": "o2_provision",
+          "name": "电路开通",
+          "type": "step",
+          "u": 0.5,
+          "v": 0.47,
+          "props": {
+            "环节": "电路开通"
+          }
+        },
+        {
+          "id": "o2_oss",
+          "name": "传输网管系统",
+          "type": "system",
+          "u": 0.5,
+          "v": 0.91,
+          "props": {
+            "支撑环节": "电路开通"
+          }
+        },
+        {
+          "id": "o2_deliver",
+          "name": "交付验收",
+          "type": "step",
+          "u": 0.9,
+          "v": 0.47,
+          "props": {
+            "环节": "交付验收"
+          }
+        },
+        {
+          "id": "o2_test",
+          "name": "专线测试平台",
+          "type": "system",
+          "u": 0.9,
+          "v": 0.91,
+          "props": {
+            "支撑环节": "交付验收"
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "o2_path0_has",
+          "source": "o2_line",
+          "target": "o2_survey",
+          "label": "包含",
+          "schema": "s1"
+        },
+        {
+          "id": "o2_path0_uses",
+          "source": "o2_survey",
+          "target": "o2_gis",
+          "label": "依赖",
+          "schema": "s2",
+          "chunks": [
+            "o2_source0"
+          ]
+        },
+        {
+          "id": "o2_path1_has",
+          "source": "o2_line",
+          "target": "o2_provision",
+          "label": "包含",
+          "schema": "s1"
+        },
+        {
+          "id": "o2_path1_uses",
+          "source": "o2_provision",
+          "target": "o2_oss",
+          "label": "依赖",
+          "schema": "s2",
+          "chunks": [
+            "o2_source1"
+          ]
+        },
+        {
+          "id": "o2_path2_has",
+          "source": "o2_line",
+          "target": "o2_deliver",
+          "label": "包含",
+          "schema": "s1"
+        },
+        {
+          "id": "o2_path2_uses",
+          "source": "o2_deliver",
+          "target": "o2_test",
+          "label": "依赖",
+          "schema": "s2",
+          "chunks": [
+            "o2_source2"
+          ]
+        }
+      ],
+      "pnodes": [],
+      "pedges": []
+    }
+  },
+  "docs": [
+    {
+      "id": "d1",
+      "name": "家庭宽带业务受理规范.pdf",
+      "kind": "PDF",
+      "pages": 24,
+      "size": "1.8 MB",
+      "chunkCount": 38,
+      "entities": 12,
+      "status": "ready",
+      "onts": [
+        "o1"
+      ],
+      "updated": "11月12日",
+      "chunks": [
+        {
+          "id": "d1-03",
+          "page": 5,
+          "section": "1.3 适用范围",
+          "text": "本规范适用于家庭宽带新装、移机及套餐变更业务，营业厅、线上渠道与外呼渠道均按本规范受理。",
+          "ents": [
+            "i_install"
+          ]
+        },
+        {
+          "id": "c1",
+          "page": 6,
+          "section": "2.1 订单受理",
+          "before": "家庭宽带新装业务由营业渠道发起，受理前应确认用户身份、联系地址及申请的产品套餐。",
+          "quote": "受理建单环节依赖 CRM 系统校验客户资料，并生成宽带装机订单。",
+          "after": "订单生成后，受理渠道将订单标识传递给资源核查环节。",
+          "ents": [
+            "i_accept",
+            "i_crm",
+            "i_order"
+          ]
+        },
+        {
+          "id": "d1-07",
+          "page": 7,
+          "section": "2.2 资料校验",
+          "text": "客户资料校验包括身份证件、联系电话与装机地址三项，任一项校验失败时订单不得提交。",
+          "ents": [
+            "i_crm"
+          ]
+        },
+        {
+          "id": "d1-09",
+          "page": 9,
+          "section": "2.4 订单撤销",
+          "text": "派单前撤销的订单由受理渠道直接关闭；派单后撤销需通知装维调度释放已预约时段。",
+          "ents": [
+            "i_order",
+            "i_wfm"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "d2",
+      "name": "接入网资源核查接口说明.pdf",
+      "kind": "PDF",
+      "pages": 31,
+      "size": "2.4 MB",
+      "chunkCount": 46,
+      "entities": 9,
+      "status": "ready",
+      "onts": [
+        "o1"
+      ],
+      "updated": "11月12日",
+      "chunks": [
+        {
+          "id": "d2-11",
+          "page": 11,
+          "section": "3.1 接口概述",
+          "text": "资源核查接口以同步方式提供，单次调用超时时间为 3 秒，失败后由调用方重试一次。",
+          "ents": [
+            "i_rms"
+          ]
+        },
+        {
+          "id": "c2",
+          "page": 12,
+          "section": "3.2 装机资源校验",
+          "before": "装机订单进入核查环节后，以标准地址作为检索条件查询接入网资源。",
+          "quote": "资源核查环节调用资源管理系统，校验装机地址的覆盖情况及可用光端口。",
+          "after": "若存在可分配端口，返回端口标识并完成预占；无可用端口时订单挂起。",
+          "ents": [
+            "i_check",
+            "i_rms",
+            "r_port",
+            "a_reserve"
+          ]
+        },
+        {
+          "id": "c3",
+          "page": 13,
+          "section": "3.3 地址标准化",
+          "before": "地址检索前需完成地址标准化。",
+          "quote": "资源管理系统以标准地址库中的地址编码作为检索条件，地址未标准化的订单退回受理环节。",
+          "after": "标准地址库按日同步网格信息。",
+          "ents": [
+            "i_rms",
+            "i_addr",
+            "i_accept"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "d3",
+      "name": "装维工单流转规程.pdf",
+      "kind": "PDF",
+      "pages": 18,
+      "size": "1.1 MB",
+      "chunkCount": 52,
+      "entities": 11,
+      "status": "ready",
+      "onts": [
+        "o1"
+      ],
+      "updated": "11月18日",
+      "chunks": [
+        {
+          "id": "c4",
+          "page": 8,
+          "section": "4.1 装机派单",
+          "before": "完成业务受理和资源确认后，订单进入现场装机调度。",
+          "quote": "工单派发环节由装维调度系统创建施工工单，并按服务区域派发至装维人员。",
+          "after": "装维人员接单后 2 小时内与用户预约上门时间。",
+          "ents": [
+            "i_dispatch",
+            "i_wfm",
+            "i_wo",
+            "i_tech"
+          ]
+        },
+        {
+          "id": "d3-09",
+          "page": 10,
+          "section": "4.2 预约上门",
+          "text": "预约时段以 2 小时为粒度，用户改约次数超过 3 次时由班组长介入协调。",
+          "ents": [
+            "i_tech"
+          ]
+        },
+        {
+          "id": "c6",
+          "page": 15,
+          "section": "4.5 竣工回单",
+          "before": "施工完成后应现场测试光功率。",
+          "quote": "装维人员完成施工后，通过装维 App 提交竣工回单，上传光功率测试结果与用户签字。",
+          "after": "回单提交后工单状态变为已竣工。",
+          "ents": [
+            "i_complete",
+            "i_app",
+            "i_tech"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "d4",
+      "name": "宽带业务开通技术规范.docx",
+      "kind": "DOCX",
+      "pages": 27,
+      "size": "860 KB",
+      "chunkCount": 41,
+      "entities": 10,
+      "status": "ready",
+      "onts": [
+        "o1"
+      ],
+      "updated": "11月18日",
+      "chunks": [
+        {
+          "id": "c8",
+          "page": 20,
+          "section": "5.1 开通条件",
+          "before": "开通流程在现场施工完成后触发。",
+          "quote": "光功率测试值在 -27 dBm 至 -8 dBm 之间视为合格，合格后方可由装维 App 发起开通请求。",
+          "after": "不合格时退回施工环节重新熔接。",
+          "ents": [
+            "i_activate",
+            "r_power",
+            "a_activate",
+            "i_app"
+          ]
+        },
+        {
+          "id": "c5",
+          "page": 21,
+          "section": "5.2 账号创建",
+          "before": "开通请求经校验后进入自动配置。",
+          "quote": "开通激活环节由服务开通系统下发端口配置，并调用 AAA 认证平台创建宽带账号。",
+          "after": "账号创建成功后向用户发送开通短信。",
+          "ents": [
+            "i_activate",
+            "i_sas",
+            "i_aaa",
+            "a_activate"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "d6",
+      "name": "政企专线开通流程.pdf",
+      "kind": "PDF",
+      "pages": 42,
+      "size": "3.2 MB",
+      "chunkCount": 77,
+      "entities": 31,
+      "status": "ready",
+      "onts": [
+        "o2"
+      ],
+      "updated": "11月09日",
+      "chunks": [
+        {
+          "id": "o2_source0",
+          "page": 8,
+          "section": "接入勘查",
+          "quote": "勘查人员在专线资源系统中核对两端接入点、可用纤芯与端口，确认后形成勘查结果。",
+          "ents": [
+            "o2_survey",
+            "o2_gis"
+          ]
+        },
+        {
+          "id": "o2_source1",
+          "page": 16,
+          "section": "电路开通",
+          "quote": "电路开通环节由传输网管系统下发电路配置，并记录电路编号。",
+          "ents": [
+            "o2_provision",
+            "o2_oss"
+          ]
+        },
+        {
+          "id": "o2_source2",
+          "page": 23,
+          "section": "交付验收",
+          "quote": "交付验收使用专线测试平台测量带宽与时延，并将测试记录交付客户确认。",
+          "ents": [
+            "o2_deliver",
+            "o2_test"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "d7",
+      "name": "5G 套餐资费说明.xlsx",
+      "kind": "XLSX",
+      "pages": 6,
+      "size": "420 KB",
+      "chunkCount": 0,
+      "entities": 0,
+      "status": "parsing",
+      "progress": 62,
+      "onts": [
+        "o3"
+      ],
+      "updated": "刚刚",
+      "chunks": []
+    },
+    {
+      "id": "d8",
+      "name": "装机常见问题 FAQ.md",
+      "kind": "MD",
+      "pages": 3,
+      "size": "28 KB",
+      "chunkCount": 12,
+      "entities": 0,
+      "status": "idle",
+      "onts": [],
+      "updated": "11月20日",
+      "chunks": []
+    },
+    {
+      "id": "d5",
+      "name": "计费开户接口规范.docx",
+      "kind": "DOCX",
+      "pages": 9,
+      "size": "310 KB",
+      "chunkCount": 9,
+      "entities": 3,
+      "status": "ready",
+      "onts": [
+        "o1"
+      ],
+      "updated": "刚刚",
+      "chunks": [
+        {
+          "id": "c7",
+          "page": 4,
+          "section": "2.3 开户触发",
+          "before": "宽带业务开通结果以消息方式通知下游系统。",
+          "quote": "宽带账号开通成功后，服务开通系统调用计费系统创建计费账户，自开通次日起计费。",
+          "after": "计费账户与宽带账号一一对应。",
+          "ents": [
+            "i_activate",
+            "i_sas",
+            "i_billing",
+            "i_bacct"
+          ]
+        },
+        {
+          "id": "d5-06",
+          "page": 6,
+          "section": "3.1 异常处理",
+          "text": "计费开户失败时，服务开通系统保留开通结果并每 10 分钟重试一次，最多重试 6 次。",
+          "ents": [
+            "i_sas",
+            "i_billing"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "fd1",
+      "name": "宽带故障处理规程.pdf",
+      "kind": "PDF",
+      "pages": 22,
+      "size": "1.4 MB",
+      "chunkCount": 34,
+      "entities": 9,
+      "status": "ready",
+      "onts": [
+        "o5"
+      ],
+      "updated": "刚刚",
+      "chunks": [
+        {
+          "id": "fc1",
+          "page": 4,
+          "section": "2.1 报障受理",
+          "before": "用户可通过 10086、App 或微信报障。",
+          "quote": "报障受理环节由客服系统登记用户信息与故障现象，并生成故障工单。",
+          "after": "工单生成后自动进入远程诊断。",
+          "ents": [
+            "f_report",
+            "f_cs",
+            "f_ticket"
+          ]
+        },
+        {
+          "id": "fc4",
+          "page": 9,
+          "section": "3.2 上门维修",
+          "before": "远程诊断无法恢复的故障需现场处理。",
+          "quote": "上门维修环节由装维调度系统派单，故障工单派发至维修人员。",
+          "after": "城区故障须在 24 小时内修复。",
+          "ents": [
+            "f_repair",
+            "f_wfm",
+            "f_ticket",
+            "f_tech"
+          ]
+        },
+        {
+          "id": "fc5",
+          "page": 14,
+          "section": "4.1 修复回访",
+          "before": "工单关闭前须完成回访。",
+          "quote": "修复回访环节依赖满意度回访系统，在修复后 24 小时内以短信或外呼方式完成回访。",
+          "after": "用户不满意时工单重新激活。",
+          "ents": [
+            "f_visit",
+            "f_survey"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "fd2",
+      "name": "网管远程诊断操作手册.pdf",
+      "kind": "PDF",
+      "pages": 16,
+      "size": "960 KB",
+      "chunkCount": 21,
+      "entities": 4,
+      "status": "ready",
+      "onts": [
+        "o5"
+      ],
+      "updated": "刚刚",
+      "chunks": [
+        {
+          "id": "fc2",
+          "page": 6,
+          "section": "2.2 诊断流程",
+          "before": "诊断前先核验宽带账号与端口对应关系。",
+          "quote": "远程诊断环节通过网管系统查询光猫在线状态、端口状态与光路衰耗。",
+          "after": "诊断结果分为端口异常、光路异常、终端异常三类。",
+          "ents": [
+            "f_diag",
+            "f_nms"
+          ]
+        },
+        {
+          "id": "fc3",
+          "page": 8,
+          "section": "2.4 远程处置",
+          "before": "诊断完成后按结果分类处置。",
+          "quote": "当诊断结果为端口异常且光路正常时，判定为可远程修复，由网管系统执行远程重置端口。",
+          "after": "重置后 5 分钟内复测，仍异常则转上门维修。",
+          "ents": [
+            "f_rule",
+            "f_reset",
+            "f_nms",
+            "f_diag"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "fd3",
+      "name": "装维术语表.xlsx",
+      "kind": "XLSX",
+      "pages": 2,
+      "size": "36 KB",
+      "chunkCount": 6,
+      "entities": 0,
+      "status": "ready",
+      "onts": [
+        "o5"
+      ],
+      "updated": "刚刚",
+      "chunks": []
+    }
+  ],
+  "samples": {
+    "o1": [
+      {
+        "q": "家庭宽带装机依赖哪些系统？",
+        "tag": "依赖查询 · 多跳路径"
+      },
+      {
+        "q": "开通激活前要满足什么条件？",
+        "tag": "规则 · 行动"
+      },
+      {
+        "q": "资源核查失败会影响哪些环节？",
+        "tag": "影响分析"
+      },
+      {
+        "q": "装维调度系统还支撑哪些环节？",
+        "tag": "反向查询"
+      },
+      {
+        "q": "装机费用怎么收？",
+        "tag": "本体外问题"
+      }
+    ],
+    "o5": [
+      {
+        "q": "宽带断网报修要经过哪些环节？",
+        "tag": "流程查询"
+      },
+      {
+        "q": "什么情况下可以远程修复？",
+        "tag": "规则 · 行动"
+      },
+      {
+        "q": "报修工单会派给谁？",
+        "tag": "关系查询"
+      }
+    ],
+    "o2": [
+      {
+        "q": "政企专线开通要经过哪些环节？",
+        "tag": "流程查询"
+      },
+      {
+        "q": "接入勘查需要核对哪些资源？",
+        "tag": "资源核查"
+      }
+    ]
+  },
+  "projects": [
+    {
+      "id": "p1",
+      "name": "装机流程梳理",
+      "open": true
+    },
+    {
+      "id": "p2",
+      "name": "本体质量提升",
+      "open": false
+    }
+  ]
+}

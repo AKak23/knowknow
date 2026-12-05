@@ -1,0 +1,161 @@
+#!/usr/bin/env python3
+"""Local entry point. Serves only the static application and its JSON API."""
+import argparse
+import base64
+import json
+import mimetypes
+import re
+import traceback
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import quote, unquote, urlsplit
+from backend import store, documents, ontology, retrieval, ontology_service
+
+WEB=store.ROOT/'web'
+FILE_LIMIT=16*1024**2
+
+
+class Handler(BaseHTTPRequestHandler):
+    def reply(self, status, raw, mime='application/json; charset=utf-8', **headers):
+        self.send_response(status)
+        self.send_header('Content-Type',mime)
+        self.send_header('Content-Length',str(len(raw)))
+        self.send_header('Cache-Control','no-store')
+        self.send_header('X-Content-Type-Options','nosniff')
+        for k,v in headers.items():
+            self.send_header(k,v)
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def handle_one(self, post=False):
+        path=unquote(urlsplit(self.path).path)
+        if self.headers.get('Host','').split(':')[0] not in ('127.0.0.1','localhost'):
+            return self.reply(403,b'Local host required','text/plain')
+        try:
+            if not post and not path.startswith('/api/'):
+                file=(WEB/(path.lstrip('/') or 'index.html')).resolve()
+                if WEB not in file.parents or not file.is_file() or any(p.startswith('.') for p in file.relative_to(WEB).parts):
+                    return self.reply(404,b'Not found','text/plain')
+                return self.reply(200,file.read_bytes(),mimetypes.guess_type(file.name)[0] or 'application/octet-stream')
+            if post:
+                origin=self.headers.get('Origin')
+                if origin and origin!='http://'+self.headers['Host']:
+                    return self.reply(403,b'Origin mismatch','text/plain')
+                size=int(self.headers.get('Content-Length','0'))
+                if size<1 or size>FILE_LIMIT*4//3+65536:
+                    return self.reply(413,b'{"error":"Request size exceeds limit"}')
+                if self.headers.get_content_type()!='application/json':
+                    return self.reply(415,b'{"error":"JSON required"}')
+                data=json.loads(self.rfile.read(size))
+                if not isinstance(data,dict):
+                    raise ValueError('请求体必须是对象')
+            if post and path=='/api/upload':
+                raw=base64.b64decode(data['content'],validate=True)
+                name=Path(data['name']).name.strip()
+                if not name or len(raw)>FILE_LIMIT:
+                    raise ValueError('每个文件最大 16 MiB')
+                doc=documents.parse(name,raw)
+                doc.update(projects=data.get('projects',[]),updated=store.now())
+            with store.connection(self.server.db,post and path not in ('/api/query',)) as db:
+                if not post and path=='/api/health':
+                    result={'status':'ok','app':'knowknow-workbench','database':str(self.server.db.resolve())}
+                elif not post and path=='/api/catalog':
+                    result=store.catalog(db)
+                    result['serviceBuild']=bool(ontology_service.configured_url())
+                elif not post and path.startswith('/api/original/'):
+                    r=db.execute('SELECT data,original FROM docs WHERE id=?',(path.split('/')[-1],)).fetchone()
+                    if not r or r['original'] is None:
+                        return self.reply(404,b'Original unavailable','text/plain')
+                    return self.reply(200,r['original'],'application/octet-stream',**{'Content-Disposition':"attachment; filename*=UTF-8''"+quote(json.loads(r['data'])['name'])})
+                elif post and path=='/api/upload':
+                    db.execute('INSERT INTO docs VALUES(?,?,?)',(doc['id'],store.dumps(doc),raw))
+                    result={'id':doc['id']}
+                elif post and path=='/api/service-build':
+                    result=ontology_service.submit(db,data)
+                elif post and path=='/api/service-status':
+                    result=ontology_service.poll(db,data['token'])
+                elif post and path=='/api/query':
+                    result=retrieval.query(db,data)
+                elif post and path=='/api/trial':
+                    db.execute('SAVEPOINT trial')
+                    info=ontology.material_change(db,data)
+                    result=retrieval.query(db,dict(scopes=[info['id']],question=data['question']))
+                    db.execute('ROLLBACK TO trial')
+                    db.execute('RELEASE trial')
+                elif post and path in ('/api/material','/api/version'):
+                    action=ontology.material_change if path.endswith('material') else ontology.edit
+                    key=data.get('requestId')
+                    prior=db.execute('SELECT body,result FROM requests WHERE id=?',(key,)).fetchone() if key else None
+                    if prior:
+                        if prior['body']!=store.dumps(data):
+                            raise store.Conflict('同一次提交已使用不同内容保存')
+                        result=json.loads(prior['result'])
+                    else:
+                        result=action(db,data)
+                        if key:
+                            db.execute('INSERT INTO requests VALUES(?,?,?)',(key,store.dumps(data),store.dumps(result)))
+                elif post and path=='/api/record':
+                    if data['kind'] not in ('chat','project','agent','membership') or not re.fullmatch(r'[A-Za-z0-9_-]{1,100}',data['id']):
+                        raise ValueError('无效记录')
+                    result={'rev':store.record(db,data['kind'],data['id'],data['rev'],data['data'])}
+                else:
+                    return self.reply(404,b'{"error":"Unknown endpoint"}')
+            self.reply(200,store.dumps(result).encode())
+        except (BrokenPipeError, ConnectionResetError):
+            return
+        except store.Conflict as e:
+            self.reply(409,store.dumps({'error':str(e)}).encode())
+        except (ValueError,KeyError,TypeError,IndexError) as e:
+            self.reply(400,store.dumps({'error':str(e)}).encode())
+        except Exception:
+            traceback.print_exc()
+            self.reply(500,store.dumps({'error':'服务处理失败，请查看启动终端日志'}).encode())
+
+    def do_GET(self):
+        self.handle_one()
+
+    def do_POST(self):
+        self.handle_one(True)
+
+
+def main():
+    parser=argparse.ArgumentParser()
+    parser.add_argument('--port',type=int,default=8765)
+    parser.add_argument('--data-dir',type=Path,default=store.ROOT/'data')
+    parser.add_argument('--open',action='store_true')
+    args=parser.parse_args()
+    path=args.data_dir/'workbench.sqlite3'
+    store.init(path)
+    try:
+        httpd=ThreadingHTTPServer(('127.0.0.1',args.port),Handler)
+    except OSError as error:
+        import errno
+        if error.errno!=errno.EADDRINUSE:
+            raise
+        url=f'http://127.0.0.1:{args.port}/'
+        if args.open:
+            from urllib.request import urlopen
+            try:
+                with urlopen(url+'api/health',timeout=2) as response:
+                    health=json.load(response)
+                if health.get('app')=='knowknow-workbench' and health.get('database')==str(path.resolve()):
+                    import webbrowser
+                    webbrowser.open(url)
+                    return
+            except (OSError,ValueError):
+                pass
+        parser.exit(1,f'端口 {args.port} 已被占用，可使用 --port 指定其他端口。\n')
+    with httpd as server:
+        server.db=path
+        url=f'http://127.0.0.1:{server.server_port}/'
+        print(f'KnowKnow 工作台 {url}\n数据文件 {path}\n按 Ctrl+C 停止。',flush=True)
+        if args.open:
+            import webbrowser
+            webbrowser.open(url)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
+
+if __name__=='__main__':
+    main()

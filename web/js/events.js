@@ -1,0 +1,223 @@
+const ACTIONS = {
+  'dispatch-note': ()=>prefillUpdate('补充：工单派单粒度为'),
+  'lib-view': b=>{clearFileFilters();library.view=b.dataset.id;renderFilesPage();},
+  'lib-project': b=>enterProject(b.dataset.id),
+  'project-add': b=>addProjectFiles(b.dataset.id),
+  'project-attach': b=>attachProjectFiles(b.dataset.id),
+  'project-upload': b=>uploadDialog([],b.dataset.id),
+  'lib-new-project': ()=>projectDialog(),
+  'lib-open-upload': ()=>uploadDialog(),
+  'lib-upload': b=>storeUploads(b),
+  'lib-assign': b=>{const d=docById(b.dataset.id);modal('管理项目归属',`<p class="muted sm">${esc(d.name)}</p>${projectChecks(projectIds(d))}<div class="pacts"><button class="tbtn primary" data-act="lib-assign-save" data-id="${esc(d.id)}">保存归属</button><button class="tbtn ghost" data-act="dclose">取消</button></div>`);},
+  'lib-assign-save': b=>assignFile(b.dataset.id),
+  'lib-original': b=>getOriginal(b.dataset.id),
+  'relation-new': ()=>relationDialog(),
+  'relation-rename': b=>relationDialog(b.dataset.id),
+  'node-new': ()=>nodeDialog(),
+  'node-rename': b=>nodeDialog(b.dataset.id),
+  'node-version': ()=>versionDialog(),
+  'node-discard': ()=>modal('撤销草稿',`<p>撤销当前本体的 ${schemaDiff(STATE.ontSel).length} 项未保存修改？</p><div class="pacts"><button class="tbtn primary" data-act="node-discard-confirm">撤销修改</button><button class="tbtn ghost" data-act="dclose">继续编辑</button></div>`),
+  'node-discard-confirm': ()=>{drafts.delete(STATE.ontSel);STATE.conceptSel=null;$('#dlg').close();renderOntologyPage();},
+  'accept-question': () => acceptQuestion(),
+  ask: b => ask(b.dataset.q),
+  ent: b => { useTurn(b.closest('.turn')?.id); focusEntity(b.dataset.id, 'thread'); },
+  concept: b => { useTurn(b.closest('.turn')?.id); focusConcept(b.dataset.id); },
+  chunk: b => { useTurn(b.closest('.turn')?.id); focusChunk(b.dataset.id, b.closest('.turn') ? 'thread' : 'insp'); },
+  path: b => { useTurn(b.closest('.turn')?.id); focusPath(b.dataset.id); },
+  edge: b => focusEdge(b.dataset.id),
+  overview: b => { useTurn(b.dataset.t); ensurePanel(); overview(true); },
+  claim: b => { revealInThread(`.cite[data-id="${b.dataset.id}"]`); markThread({ chunk: b.dataset.id }); },
+  copy: b => copyTurn(b.dataset.t),
+  flag: () => { prefillUpdate('补充：', 3); toast('描述问题后发送，本体更新 Agent 会生成变更提案，确认后才会写入本体'); },
+  'fill-cancel': () => prefillUpdate('补充：新增「订单撤销」环节，依赖装维调度系统'),
+  prefill: b => prefill(b),
+  new: () => newChat(),
+  view: b => { closeMenu(); setView(b.dataset.v, { o: b.dataset.o, tab: b.dataset.tab, id: b.dataset.id }); },
+  fold: () => { const a = $('#app'); a.classList.toggle('mini'); a.classList.remove('auto-mini'); setTimeout(() => graph && STATE.panel && positionOverlay(), 260); },
+  reduce: () => { STATE.reduce = !STATE.reduce; localStorage.setItem('knowknow1205.reduce', STATE.reduce ? '1' : '0'); document.body.classList.toggle('reduce', STATE.reduce); renderSide(); toast(STATE.reduce ? '已减少动态效果：定位会直接切换到最终高亮状态' : '已恢复动态效果'); },
+  keys: () => keysDialog(),
+  dclose: () => $('#dlg').close(),
+  scope: b => scopeMenu(b),
+  'remove-ref': b => { const c = curChat(); c.references = c.references.filter(id => id !== b.dataset.id); storeChat(c).catch(showError); if (!c.turns.length) renderHome(); refreshScopeLabels(); renderTop(); $('#q').focus(); },
+  'canvas-owner': b => toggleCanvasOwner(b.dataset.id),
+  'pick-ont': b => {
+    closeMenu();
+    if (b.getAttribute('aria-disabled') === 'true') return toast('该本体还在构建，完成后才能用于问答');
+    if (!DATASETS[b.dataset.id]) return toast('本体尚未加载');
+    setScope(b.dataset.id); toast(`之后的问题基于「${esc(ontNameOf(b.dataset.id))}」回答`);
+  },
+  panel: () => STATE.scope && (STATE.panel ? closePanel() : (openPanel(), STATE.active ? overview(false) : (scene({ all: 'base' }), fitAll(0)))),
+  browse: b => { showDS(b.dataset.o || STATE.scope); scene({ all: 'base', camera: 'fit' }); STATE.sel = null; renderInspector(); },
+  mode: b => { setMode(b.dataset.m); $$('[data-act="mode"]').forEach(x => x.setAttribute('aria-pressed', x.dataset.m === b.dataset.m)); },
+  fit: () => fitAll(isReduced() ? 0 : 520),
+  clear: () => onGraphBlank(),
+  wide: b => { STATE.panelW = STATE.panelW > .64 ? .56 : .72; applyPanelW(); b.innerHTML = I(STATE.panelW > .64 ? 'min' : 'max'); b.setAttribute('aria-label', STATE.panelW > .64 ? '恢复画布宽度' : '加宽画布'); },
+  zin: () => zoomBy(1.2), zout: () => zoomBy(1 / 1.2),
+  layer: b => {
+    const k = b.dataset.k, L = STATE.layers;
+    if (soloPlane && ['schema','inst'].includes(k)) setMode('persp');
+    if (k === 'map') L.map = L.map === 'all' ? 'focus' : 'all'; else L[k] = !L[k];
+    if (k === 'pins') renderOverlay(); else applyLayers();
+    renderLayers();
+  },
+  'layers-open': () => { STATE.layersOpen = !STATE.layersOpen; renderLayers(); },
+  tab: b => { STATE.tab = b.dataset.t; STATE.inspOpen = true; renderInspector(); $(`#tab-${STATE.tab}`)?.focus(); },
+  insp: () => { STATE.inspOpen = !STATE.inspOpen; renderInspector(); },
+  upload: () => { STATE.fileTarget = null; $('#file').click(); },
+  unattach: () => { STATE.attach = null; renderAttach(); },
+  amode: b => { STATE.attachMode = b.dataset.m; renderAttach(); },
+  'goto-task': () => { const c = chatOf(STATE.task && STATE.task.turn); if (c && c.id !== STATE.chatId) openChat(c.id); else setView('chat'); const t = STATE.task && $('#' + STATE.task.turn); t && t.scrollIntoView({ block: 'start', behavior: 'smooth' }); },
+  ont: b => { STATE.ontSel = b.dataset.id; STATE.conceptSel = null; renderOntologyPage(); },
+  otab: b => { STATE.ontTab = b.dataset.t; renderOntologyPage(); },
+  crow: b => selectConceptRow(b.dataset.id),
+  'goto-ent': b => { const o = b.dataset.o || dsOfNode(b.dataset.id); showDS(o); focusEntity(b.dataset.id); },
+  'open-doc': b => setView('files', { doc: b.dataset.id, chunk: b.dataset.c }),
+  file: b => { STATE.fileSel = b.dataset.id; renderFilesPage(); },
+  ffilter: b => { STATE.fileFilter = b.dataset.k; renderFilesPage(); },
+
+  /* conversations & projects */
+  chat: b => openChat(b.dataset.id),
+  'chat-menu': b => chatMenu(b),
+  'move-chat': b => { closeMenu(); moveChat(b.dataset.id, b.dataset.p || null); },
+  'proj-new': b => { closeMenu(); projectDialog(b.dataset.chat); },
+  'proj-create': b => createProject(b.dataset.chat),
+  'proj-toggle': b => { const p = PROJECTS.find(x => x.id === b.dataset.id); p.open = !p.open; saveOrg(); renderSide(); },
+  'proj-chat': b => { const p = PROJECTS.find(x => x.id === b.dataset.id); p.open = true; newChat(p.id); toast(`${I('folder', 's')} 新对话会归入「${esc(p.name)}」`); },
+
+  /* home & build */
+  'home-mode': b => switchHomeMode(b.dataset.m),
+  tpl: b => { STATE.tpl = b.dataset.id; $$('.tpl').forEach(x => { const on = x === b; x.classList.toggle('on', on); x.setAttribute('aria-checked', on); }); },
+  'build-sample': () => submitText('新建「宽带故障处理本体」，覆盖从报障受理到修复回访', { agent: 'build', via: 'mode' }),
+  'new-build': () => newChat(null, { mode: 'build' }),
+  'use-ont': b => { newChat(null, { scope: b.dataset.id }); toast(`新对话基于「${esc(ontNameOf(b.dataset.id))}」回答`); },
+  'ont-agent': b => { newChat(null, {scope:b.dataset.id}); setAgent('update'); $('#q').focus(); toast('描述要更新的内容，或上传新材料'); },
+
+  /* agents */
+  'at-agent': () => atAgent(),
+  'pick-agent': b => pickMention(b.dataset.id),
+  unagent: () => { setAgent(null); $('#q').focus(); },
+  'agent-sel': b => { STATE.agentSel = b.dataset.id; renderAgentsPage(); },
+  'agent-toggle': b => {
+    const a = AGENT(b.dataset.id); a.enabled = a.enabled === false; persistAgent(a).catch(showError);
+    renderAgentsPage(); toast(a.enabled ? `已启用 ${esc(a.name)}` : `已停用 ${esc(a.name)}：不会再被 @ 或意图识别调用`);
+  },
+  'agent-try': b => { setView('chat'); setAgent(b.dataset.id); $('#q').focus(); },
+  'agent-new': () => agentDialog(),
+  'agent-create': () => createAgent(),
+  'ag-base': b => radio(b),
+  'ag-perm': b => radio(b),
+
+};
+let layerClickTimer;
+function onClick(e) {
+  const b = e.target.closest('[data-act]');
+  if (!$('#menu').hidden && !e.target.closest('#menu')) closeMenu();
+  if (STATE.mention && !e.target.closest('#mention') && e.target.id !== 'q') closeMention();
+  if (!b || b.disabled || (b.getAttribute('aria-disabled') === 'true' && b.dataset.act !== 'pick-ont')) return;
+  if (b.tagName === 'INPUT') return;
+  if (b.dataset.act === 'layer' && ['schema','inst'].includes(b.dataset.k) && e.detail) {
+    e.preventDefault(); clearTimeout(layerClickTimer);
+    if (e.detail > 1) focusPlane(soloPlane?.owner || ownersOnCanvas().find(id => !hiddenOwners.has(id)), b.dataset.k);
+    else layerClickTimer = setTimeout(() => { if (b.isConnected) ACTIONS.layer(b); }, 320);
+    return;
+  }
+  const fn = ACTIONS[b.dataset.act];
+  if (fn) { e.preventDefault(); Promise.resolve(fn(b)).catch(showError); }
+}
+function typing() { const a = document.activeElement; return a && (a.tagName === 'TEXTAREA' || a.tagName === 'INPUT' || a.isContentEditable); }
+function onKey(e) {
+  if ($('#dlg').open) {
+    if (e.key === 'Enter' && e.target.matches && e.target.matches('#pname')) { e.preventDefault(); $('[data-act="proj-create"]').click(); }
+    return;
+  }
+  if (!$('#menu').hidden) {
+    if (e.key === 'Escape') { e.preventDefault(); closeMenu(); return; }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); const items = $$('#menu button'), i = items.indexOf(document.activeElement); items[(i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length].focus(); return; }
+  }
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setView('chat'); $('#q').focus(); return; }
+  if (e.target.getAttribute && (e.target.getAttribute('role') === 'tab' || e.target.getAttribute('role') === 'radio') && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
+    const role = e.target.getAttribute('role'), tabs = $$(`[role=${role}]`, e.target.parentElement), i = tabs.indexOf(e.target), n = tabs[(i + (e.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length];
+    e.preventDefault(); n.click(); n.focus(); return;
+  }
+  if (e.key === 'Escape') {
+    if (typing() && $('#q').value) return;
+    if (STATE.view === 'chat' && STATE.panel) { e.preventDefault(); if (STATE.sel) onGraphBlank(); else closePanel(); }
+    return;
+  }
+  if (typing() || e.metaKey || e.ctrlKey || e.altKey) return;
+  const k = e.key;
+  if (k === '/') { e.preventDefault(); setView('chat'); $('#q').focus(); }
+  else if (k === '?') keysDialog();
+  else if (STATE.view !== 'chat') return;
+  else if (k === 'g' || k === 'G') ACTIONS.panel();
+  else if (!STATE.panel) return;
+  else if (k === 'f' || k === 'F') fitAll(isReduced() ? 0 : 520);
+  else if (k === '[') cyclePath(-1);
+  else if (k === ']') cyclePath(1);
+  else if (k === '1' || k === '2' || k === '3') { STATE.tab = ['detail', 'paths', 'evidence'][+k - 1]; STATE.inspOpen = true; renderInspector(); }
+  else if (document.activeElement === $('#stage')) {
+    if (k === 'ArrowRight') { e.preventDefault(); stepPathNode(1); }
+    else if (k === 'ArrowLeft') { e.preventDefault(); stepPathNode(-1); }
+    else if (k === '+' || k === '=') zoomBy(1.2);
+    else if (k === '-') zoomBy(1 / 1.2);
+  }
+}
+function bindResizer() {
+  const r = $('#resizer');
+  let drag = null;
+  r.addEventListener('pointerdown', e => { drag = { x: e.clientX, w: STATE.panelW, total: $('#chatView').clientWidth }; r.setPointerCapture(e.pointerId); document.body.classList.add('resizing'); });
+  r.addEventListener('pointermove', e => { if (!drag) return; STATE.panelW = Math.max(.34, Math.min(.74, drag.w + (drag.x - e.clientX) / drag.total)); applyPanelW(); });
+  const end = () => { if (!drag) return; drag = null; document.body.classList.remove('resizing'); };
+  r.addEventListener('pointerup', end); r.addEventListener('pointercancel', end);
+  r.addEventListener('keydown', e => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); STATE.panelW = Math.max(.34, Math.min(.74, STATE.panelW + (e.key === 'ArrowLeft' ? .03 : -.03))); applyPanelW(); } });
+}
+function fileSize(f) { return f.size ? (f.size > 1048576 ? (f.size / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(f.size / 1024)) + ' KB') : '0 B'; }
+function init() {
+  document.body.classList.toggle('reduce', STATE.reduce);
+  const qs = new URLSearchParams(location.search);
+  STATE.fast = qs.has('fast');
+  renderTop(); buildChat(); renderAttach();
+  restoreThreads();
+  const first = makeChat({scope:'o1'});
+  openChat(first.id,{noFocus:true});
+  document.addEventListener('click', onClick);
+  document.addEventListener('keydown', onMentionKey, true);
+  document.addEventListener('keydown', onKey);
+  document.addEventListener('input', e => {
+    const t = e.target;
+    if (t.id === 'q') { autosize(); updateMention(); }
+    if (t.id === 'ontology-search') {
+      const needle=t.value.trim().toLowerCase();
+      $$('.orow').forEach(row=>{row.hidden=!ontNameOf(row.dataset.id).toLowerCase().includes(needle);});
+    }
+    if (t.id === 'project-query') { library.projectQuery=t.value; $('.project-grid').innerHTML=projectResults(); }
+    if (t.id === 'fq') { STATE.fileQuery = t.value; const pos = t.selectionStart; renderFilesPage(); const f = $('#fq'); f.focus(); f.setSelectionRange(pos, pos); }
+  });
+  document.addEventListener('keydown', e => {
+    if (e.target.id === 'q' && e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('#composer').requestSubmit(); }
+    if (e.target.classList && e.target.classList.contains('fin') && e.key === 'Enter' && !e.isComposing) { e.preventDefault(); e.target.nextElementSibling.click(); }
+    if (e.target.matches && e.target.matches('tr[data-act="crow"]') && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); selectConceptRow(e.target.dataset.id); }
+  });
+  document.addEventListener('submit', e => {
+    if (e.target.id !== 'composer') return;
+    e.preventDefault();
+    if (STATE.busy) return stopRun();
+    const q = $('#q'), text = q.value.trim(), base = agentBase(STATE.agent);
+    if (!text && !STATE.attach) return;
+    q.value = ''; autosize(); closeMention();
+    submitText(text);
+  });
+  $('#file').addEventListener('change', e => { const f = e.target.files[0]; if (f) takeFile(f); e.target.value = ''; });
+  let dragDepth = 0;
+  const hasFiles = e => e.dataTransfer && [...e.dataTransfer.types].includes('Files');
+  document.addEventListener('dragenter', e => { if (hasFiles(e)) { dragDepth++; document.body.classList.add('dropping'); } });
+  document.addEventListener('dragleave', e => { if (!hasFiles(e)) return; dragDepth = Math.max(0, dragDepth - 1); if (!dragDepth) document.body.classList.remove('dropping'); });
+  document.addEventListener('dragover', e => { if (hasFiles(e)) e.preventDefault(); });
+  document.addEventListener('drop', e => { if (!hasFiles(e)) return; e.preventDefault(); dragDepth = 0; document.body.classList.remove('dropping'); if (STATE.view === 'files') { uploadDialog(e.dataTransfer.files); return; } const f = e.dataTransfer.files[0]; if (f) takeFile(f); });
+  bindResizer();
+  bindChatDnD();
+  matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', () => renderSide());
+  if (innerWidth < 1100) $('#app').classList.add('mini');
+  if (qs.get('q')) setTimeout(() => submitText(qs.get('q')), 200);
+  else $('#q').focus();
+}

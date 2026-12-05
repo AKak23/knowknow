@@ -1,0 +1,126 @@
+"""SQLite owns published graphs, their immutable snapshots, originals and UI records."""
+import json
+import sqlite3
+from datetime import datetime
+from pathlib import Path
+from contextlib import contextmanager
+
+ROOT = Path(__file__).resolve().parents[1]
+SEED = json.loads((ROOT / 'seed/catalog.json').read_text())
+class Conflict(ValueError):
+    pass
+
+
+def now():
+    return datetime.now().astimezone().isoformat(timespec='seconds')
+
+
+def dumps(value):
+    return json.dumps(value, ensure_ascii=False, separators=(',', ':'))
+
+
+@contextmanager
+def connection(path, write=False):
+    db = sqlite3.connect(path, timeout=30)
+    db.row_factory = sqlite3.Row
+    try:
+        db.execute('BEGIN IMMEDIATE' if write else 'BEGIN')
+        yield db
+        db.commit()
+    finally:
+        db.close()
+
+
+def init(path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with connection(path, True) as db:
+        for ddl in [
+            'CREATE TABLE IF NOT EXISTS service_jobs(token TEXT PRIMARY KEY,job TEXT NOT NULL,docs TEXT NOT NULL,status TEXT NOT NULL,result TEXT)',
+            'CREATE TABLE IF NOT EXISTS requests(id TEXT PRIMARY KEY,body TEXT NOT NULL,result TEXT NOT NULL)',
+            'CREATE TABLE IF NOT EXISTS docs(id TEXT PRIMARY KEY,data TEXT NOT NULL,original BLOB)',
+            'CREATE TABLE IF NOT EXISTS versions(owner TEXT,v INTEGER,info TEXT NOT NULL,graph TEXT NOT NULL,entry TEXT NOT NULL,PRIMARY KEY(owner,v))',
+            'CREATE TABLE IF NOT EXISTS records(kind TEXT,id TEXT,rev INTEGER NOT NULL,data TEXT NOT NULL,PRIMARY KEY(kind,id))',
+        ]:
+            db.execute(ddl)
+        if db.execute('SELECT 1 FROM versions LIMIT 1').fetchone():
+            return
+        for d in SEED['docs']:
+            if d['chunks']:
+                db.execute('INSERT INTO docs VALUES(?,?,NULL)', (d['id'], dumps(d)))
+        for o in SEED['ontologies']:
+            g = dict(SEED['graphs'][o['id']])
+            g['docs'] = [d['id'] for d in SEED['docs'] if o['id'] in d['onts'] and d['id'] != 'd5' and d['chunks']]
+            publish(db, o, g, '导入工作台原始元数据', [], version=o['version'])
+        for p in SEED['projects']:
+            record(db,'project',p['id'],0,p)
+
+
+def published(db, owner, version=None):
+    sql = 'SELECT * FROM versions WHERE owner=?'
+    args = [owner]
+    if version is not None:
+        sql += ' AND v=?'
+        args.append(version)
+    row = db.execute(sql+' ORDER BY v DESC LIMIT 1', args).fetchone()
+    if not row:
+        raise ValueError('找不到指定本体或版本')
+    return json.loads(row['info']), json.loads(row['graph'])
+
+
+def check_version(info, expected):
+    if expected != info['version']:
+        raise Conflict('本体版本已更新，请刷新后核对最新版本')
+
+
+def publish(db, info, graph, title, diff, version=None):
+    v = version if version is not None else info['version']+1
+    stamp = now()
+    info = dict(info, version=v, updated=stamp, concepts=len(graph['concepts']), instances=len(graph['instances']),
+                relations=len(graph['edges']), docs=len(graph['docs']), status='ready')
+    entry = dict(v=v, at=stamp, by='本地工作台', via='本地版本库', title=title, diff=diff)
+    db.execute('INSERT INTO versions VALUES(?,?,?,?,?)', (info['id'], v, dumps(info), dumps(graph), dumps(entry)))
+    return info
+
+
+def document(db, key):
+    row = db.execute('SELECT data FROM docs WHERE id=?', (key,)).fetchone()
+    if not row:
+        raise ValueError('文件不存在')
+    return json.loads(row[0])
+
+
+def record(db, kind, key, revision, data):
+    row = db.execute('SELECT rev FROM records WHERE kind=? AND id=?', (kind,key)).fetchone()
+    current = row[0] if row else 0
+    if current != revision:
+        raise Conflict('该记录已在其他窗口更新，请刷新后重试')
+    db.execute('INSERT OR REPLACE INTO records VALUES(?,?,?,?)', (kind,key,current+1,dumps(data)))
+    return current+1
+
+
+def catalog(db):
+    result = dict(ontologies=[], graphs={}, versions={}, docs=[], records=[])
+    associations, entities, doc_nodes = {}, {}, {}
+    for row in db.execute('SELECT DISTINCT owner FROM versions ORDER BY rowid'):
+        owner = row[0]
+        info,g = published(db,owner)
+        result['ontologies'].append(info)
+        result['graphs'][owner] = g
+        result['versions'][owner] = [json.loads(r[0]) for r in db.execute('SELECT entry FROM versions WHERE owner=? ORDER BY v DESC',(owner,))]
+        for key in g['docs']:
+            associations.setdefault(key,[]).append(owner)
+            doc_nodes.setdefault(key,set()).update(n['id'] for n in g['instances'])
+        for e in g['edges']:
+            for cid in e.get('chunks',[]):
+                entities.setdefault(cid,set()).update((e['source'],e['target']))
+    for row in db.execute('SELECT data FROM docs ORDER BY rowid DESC'):
+        d = json.loads(row[0])
+        d['onts'] = associations.get(d['id'],[])
+        for c in d['chunks']:
+            c['ents'] = sorted((set(c.get('ents',[])) | entities.get(c['id'],set())) & doc_nodes.get(d['id'],set()))
+        d.update(status='ready' if d['onts'] else 'idle', chunkCount=len(d['chunks']),
+                 entities=len({n for c in d['chunks'] for n in c['ents']}))
+        result['docs'].append(d)
+    result['records'] = [dict(kind=r['kind'],id=r['id'],rev=r['rev'],data=json.loads(r['data']))
+                         for r in db.execute('SELECT * FROM records')]
+    return result

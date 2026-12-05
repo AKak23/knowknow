@@ -1,0 +1,155 @@
+"""Scope-bound graph traversal and evidence retrieval, merged using KnowKnow RRF."""
+import re
+from collections import Counter, defaultdict, deque, namedtuple
+from math import log
+from .graph_query import grounded_routes
+from .store import published, document
+from .knowknow_engine.fusion import rrf_fuse, dedupe_by_doc
+
+Hit = namedtuple('Hit','chunk_id rank')
+Source = namedtuple('Source','doc_id')
+STOP = re.compile(r'请问|哪些|什么|怎么|如何|是否|需要|可以|它们|这个|这些|本体|一下|相关|以及|有关|分别|经过|告诉我')
+FEES = re.compile('收费|费用|多少钱|资费|价格')
+def terms(text):
+    pieces = re.findall(r'[a-z0-9_]+|[\u3400-\u9fff]+', STOP.sub(' ',text.lower()))
+    return {t for p in pieces for t in ([p] if p.isascii() or len(p)<2 else [p[i:i+2] for i in range(len(p)-1)])}
+
+
+def search_one(db, owner, question):
+    info,g = published(db,owner)
+    nodes={n['id']:n for n in g['instances']}
+    chunks, sources, texts, paths = {}, {}, {}, {}
+    for key in g['docs']:
+        d=document(db,key)
+        for c in d['chunks']:
+            k=c['id']
+            chunks[k]=c
+            sources[k]=Source(key)
+            texts[k]=' '.join(str(c.get(f,'')) for f in ('section','before','quote','text','after'))
+    if not chunks:
+        return [],info
+    q=terms(question)
+    words={k:terms(v) for k,v in texts.items()}
+    df=Counter(t for ts in words.values() for t in ts)
+    def relevance(ws):
+        return sum(1+log((len(words)+1)/(df[t]+1)) for t in ws & q)
+    lexical={k:relevance(ws) for k,ws in words.items()}
+    edges=g['edges']
+    anchors=[n['id'] for n in nodes.values() if any(name.lower() in question.lower() for name in [n['name'],*n.get('aliases',[])])]
+    if not anchors and re.search('异同|比较|对比|共同',question):
+        anchors=[n['id'] for n in nodes.values() if n['type']=='scenario']
+    subject=re.match(r'^(?:请问)?(.{2,40}?)(?:还?依赖|需要调用|调用|使用|支撑|的前置条件)',question.strip())
+    if subject and not anchors and not any(subject[1] in text for text in texts.values()):
+        return [],info
+    outgoing=defaultdict(list)
+    for e in edges:
+        outgoing[e['source']].append(e)
+    routes={}
+    queue=deque((a,[a],[]) for a in anchors)
+    while queue:
+        here,ns,es=queue.popleft()
+        if here in routes or len(es)>3:
+            continue
+        routes[here]=(ns,es)
+        for e in outgoing[here]:
+            queue.append((e['target'],ns+[e['target']],es+[e['id']]))
+    graph_scores={}
+    for e in edges:
+        a,b=e['source'],e['target']
+        if a not in nodes or b not in nodes:
+            continue
+        ns,es=routes.get(a,([a],[]))
+        if b in ns:
+            ns,es=[a],[]
+        label=e['label']
+        score=relevance(terms(nodes[a]['name']+' '+nodes[b]['name']))+2*(label in question)
+        if a in anchors or b in anchors:
+            score+=10
+        elif a in routes:
+            score+=4/(len(es) or 1)
+        if b in anchors and re.search('支撑|哪些环节|反向',question):
+            score+=6
+        if re.search('条件|前置|满足',question) and nodes[a]['type']=='rule' and (a in routes or b in routes):
+            score+=12
+        for k in e.get('chunks',[]):
+            if k in chunks and (k not in paths or score>graph_scores[k]):
+                graph_scores[k]=score
+                paths[k]=dict(id='path_'+owner+'_'+e['id']+'_'+k,nodes=ns+[b],edges=es+[e['id']],chunks=[k],title=label)
+    # Do not use a general installation excerpt as evidence of a price.
+    allowed={k for k in chunks if not FEES.search(question) or re.search('收费|费用|计费|资费|价格|元/月',texts[k])}
+    mode, direct = grounded_routes(nodes,edges,question,anchors,chunks)
+    direct = [row for row in direct if row[0] in allowed]
+    if direct:
+        allowed = {row[0] for row in direct}
+        for k,ns,es,title in reversed(direct):
+            paths[k] = dict(id='path_'+owner+'_'+'_'.join(es)+'_'+k,nodes=ns,edges=es,chunks=[k],title=title)
+    elif anchors:
+        specific = {k for k in allowed if any(a in chunks[k].get('ents',[]) or nodes[a]['name'] in texts[k] for a in anchors)}
+        if specific:
+            allowed = specific
+    def ranked(scores):
+        return [Hit(k,i) for i,k in enumerate(sorted((k for k in allowed if scores.get(k,0)>0),key=scores.get,reverse=True),1)]
+    blend=rrf_fuse({'text':ranked(lexical),'graph':ranked(graph_scores)}, {'text':1,'graph':1})
+    selected=list(dict.fromkeys(row[0] for row in direct))[:12] if direct else dedupe_by_doc(sorted(blend,key=blend.get,reverse=True),sources,4)[:6]
+    results=[]
+    for k in selected:
+        c=chunks[k]
+        path=paths.get(k)
+        results.append(dict(owner=owner,chunk=k,doc=sources[k].doc_id,excerpt=c.get('quote') or c.get('text',''),
+                            path=path,mode=mode if direct else '',labels=[nodes[n]['name'] for n in path['nodes']] if path else [],
+                            relations=[next(e['label'] for e in edges if e['id']==i) for i in path['edges']] if path else []))
+    return results, info
+
+
+def query(db, body):
+    q=body['question'].strip()
+    scopes=list(dict.fromkeys(body['scopes']))
+    if not q or len(q)>3000 or not 1<=len(scopes)<=12:
+        raise ValueError('请填写问题并选择查询本体')
+    results=[]
+    versions={}
+    fields=[]
+    for owner in scopes:
+        hits,info=search_one(db,owner,q)
+        _,graph=published(db,owner)
+        for n in graph['instances']:
+            if n['name'] not in q and not any(a in q for a in n.get('aliases',[])):
+                continue
+            for key,value in n.get('props',{}).items():
+                if key in q or '属性' in q:
+                    fields.append(dict(owner=owner,node=n['id'],kind='instance',name=n['name'],key=key,value=value))
+        for c in graph['concepts']:
+            if c['name'] in q and re.search('定义|概念|含义|是什么|属性',q):
+                fields.append(dict(owner=owner,node=c['id'],kind='concept',name=c['name'],key='概念定义',value=c['def'] or c['name']))
+                if c['attrs']:
+                    fields.append(dict(owner=owner,node=c['id'],kind='concept',name=c['name'],key='属性',value='、'.join(c['attrs'])))
+        results.extend(hits)
+        versions[owner]=info['version']
+    summary=[]
+    for owner in scopes:
+        hits=[r for r in results if r['owner']==owner]
+        if not hits:
+            continue
+        mode=hits[0]['mode']
+        chains=[r['labels'] for r in hits if r['labels']]
+        def names(values):
+            return '、'.join(dict.fromkeys(values))
+        if mode=='前置条件':
+            summary.append('前置规则为'+names(c[0] for c in chains)+'。')
+        elif mode=='下游影响':
+            summary.append('沿后续关系可到达'+names(n for r in hits for n,label in zip(r['labels'][1:],r['relations']) if label=='后续')+'。')
+        elif mode=='反向查询':
+            summary.append(names(c[-1] for c in chains)+'支撑'+names(c[0] for c in chains)+'。')
+        elif mode=='依赖路径':
+            summary.append('关联的支撑系统有'+names(c[-1] for c in chains)+'。')
+    if len(scopes)>1:
+        groups=[]
+        for owner in scopes:
+            hits=[r for r in results if r['owner']==owner]
+            labels={name for r in hits for name in r['labels']}
+            if labels:
+                groups.append(labels)
+        if len(groups)==len(scopes):
+            shared=set.intersection(*groups)
+            summary.append('在命中路径中共同出现的实例有'+'、'.join(sorted(shared))+'。' if shared else '这些本体的命中路径中没有同名实例。')
+    return dict(results=results,versions=versions,fields=fields,summary=' '.join(summary))

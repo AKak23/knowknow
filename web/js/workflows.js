@@ -1,0 +1,451 @@
+'use strict';
+const isModify = (text) => /^(?:请)?(?:补充|新增|添加|更正|修正|更新|修改|设置|删除|移除|合并)/.test(text);
+function explicitEdit(text) {
+  const clean = (v) => v.trim().replace(/^[「“"]|[」”"]$/g, '');
+  let m = text.match(/^(?:请)?(?:删除|移除)(?:实例|节点)\s*[：:]?\s*(.+)$/);
+  if (m) return { operation: 'delete-node', old: clean(m[1]) };
+  m = text.match(/^(?:请)?(?:删除|移除)关系[：:]?\s*(.+?)\s*(?:→|->|—)\s*(.+?)\s*(?:→|->|—)\s*(.+)$/);
+  if (m) return { operation: 'delete-edge', old: clean(m[1]), label: clean(m[2]), name: clean(m[3]) };
+  m = text.match(/^(?:请)?合并(?:实例|别名)?[：:]?\s*(.+?)\s*(?:到|至|→|->)\s*(.+)$/);
+  if (m) return { operation: 'merge', old: clean(m[1]), name: clean(m[2]) };
+  m = text.match(/^(?:请)?(?:设置|修改)\s*[「“"](.+?)[」”"]\s*的\s*(.+?)\s*(?:为|=|改为)\s*(.+)$/);
+  if (m) return { operation: 'property', old: clean(m[1]), key: clean(m[2]), value: clean(m[3]) };
+  return null;
+}
+function bodyOf(t) {
+  return $('#' + t.id + ' .abody');
+}
+function renderTurn(t) {
+  if (t.answer) return renderAnswer(t);
+  if (t.done) {
+    bodyOf(t).innerHTML = `<p class="lead">${esc(t.done.title)}</p>${
+      t.done.owner
+        ? `<div class="pacts"><button class="tbtn" data-act="view" data-v="ontology" data-o="${t.done.owner}">查看本体</button><button class="tbtn primary" data-act="use-ont" data-id="${t.done.owner}">用它提问</button></div>`
+        : ''
+    }`;
+  } else if (t.review) renderReview(t);
+  else if (t.serviceRequest) watchBuild(t);
+  else if (t.build) renderBuild(t);
+  else bodyOf(t).textContent = t.error || '任务尚未完成，请重新提交。';
+}
+function renderBuild(t) {
+  const b = t.build;
+  bodyOf(
+    t
+  ).innerHTML = `<div class="intake"><p class="lead">从材料构建本体</p><label class="field"><span>本体名称</span><input data-build="name" maxlength="80" value="${esc(
+    b.name
+  )}"></label>
+    <label class="field"><span>构建方式</span><select data-build="template">${options(
+      TEMPLATES.map((x) => [x.id, x.name]),
+      b.template
+    )}</select></label>
+    ${
+      serviceBuild
+        ? `<label class="field"><span>构建引擎</span><select data-build="mode">${options(
+            [
+              ['local', '本地规则'],
+              ['FAST', 'ontology_ai · FAST'],
+              ['DEEP', 'ontology_ai · DEEP'],
+            ],
+            b.mode || 'local'
+          )}</select></label>`
+        : ''
+    }
+    <fieldset class="lib-checks"><legend>来源材料</legend>${DOCS.map(
+      (d) =>
+        `<label><input type="checkbox" name="build-doc" value="${d.id}" ${
+          b.docs.includes(d.id) ? 'checked' : ''
+        }>${esc(d.name)} · ${d.chunkCount} 段</label>`
+    ).join('')}</fieldset>
+    <label class="field"><span>或上传新材料</span><input type="file" data-build-file multiple></label>
+    <label class="field"><span>补充业务事实（选填）</span><textarea data-build="note" placeholder="例如：地址核查依赖资源管理系统">${esc(
+      b.note
+    )}</textarea></label>
+    <div class="pacts"><button class="tbtn primary" data-act="review-build" data-t="${
+      t.id
+    }">抽取并核对</button></div></div>`;
+}
+const watching = new Set();
+async function watchBuild(t) {
+  if (watching.has(t.id)) return;
+  watching.add(t.id);
+  const req = t.serviceRequest;
+  try {
+    bodyOf(t).textContent = '正在连接本机 ontology_ai…';
+    await api('service-build', req);
+    while (true) {
+      const s = await api('service-status', { token: req.requestId });
+      bodyOf(t).textContent = 'ontology_ai · ' + s.stage + ' · ' + s.progress + '%';
+      if (s.objects) {
+        await preview(t, {
+          name: req.name,
+          template: req.template,
+          docs: req.docs,
+          note: req.note,
+          serviceJob: req.requestId,
+        });
+        t.review.detail +=
+          ' ontology_ai 返回 ' +
+          s.objects.length +
+          ' 个对象和 ' +
+          s.links +
+          ' 条概念关系。对象包括 ' +
+          s.objects.slice(0, 12).join('、') +
+          '。';
+        delete t.serviceRequest;
+        renderReview(t);
+        await storeChat(chatOf(t.id));
+        break;
+      }
+      if (['FAILED', 'EXPIRED', 'CANCELLED', 'COMPLETED_NO_RESULT'].includes(s.status)) {
+        delete t.serviceRequest;
+        delete t.build;
+        t.error = s.error || s.status;
+        renderTurn(t);
+        await storeChat(chatOf(t.id));
+        break;
+      }
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+  } catch (e) {
+    bodyOf(t).innerHTML =
+      '<p class="lead">' +
+      esc(e.message) +
+      '</p><button class="tbtn" data-act="resume-service" data-t="' +
+      t.id +
+      '">重新连接</button>';
+  } finally {
+    watching.delete(t.id);
+  }
+}
+ACTIONS['resume-service'] = (b) => watchBuild(turnFor(b));
+function renderReview(t) {
+  const r = t.review;
+  bodyOf(t).innerHTML = `<div class="intake"><p class="lead">${esc(r.title)}</p><p class="muted sm">${esc(
+    r.detail
+  )}</p>
+    ${
+      r.facts?.length
+        ? `<div class="lib-checks">${r.facts
+            .map(
+              (f, i) =>
+                `<label><input name="fact" type="checkbox" value="${i}" ${
+                  r.selected.includes(i) ? 'checked' : ''
+                }><span>${esc(f.a)} —${esc(f.label)}→ ${esc(f.b)}<small class="muted"> · ${esc(
+                  chunkTitle(f.chunk)
+                )}</small></span></label>`
+            )
+            .join('')}</div>`
+        : ''
+    }
+    <div class="pacts"><button class="tbtn primary" data-act="commit-turn" data-t="${t.id}">确认${
+    r.payload.owner ? '保存新版本' : '构建'
+  }</button>${
+    r.api === 'material'
+      ? '<button class="tbtn" data-act="trial-turn" data-t="' + t.id + '">试问草案</button>'
+      : ''
+  }<button class="tbtn ghost" data-act="discard-turn" data-t="${t.id}">放弃</button></div></div>`;
+}
+async function preview(t, payload) {
+  const { facts } = await api('material', { ...payload, preview: true });
+  t.review = {
+    api: 'material',
+    payload,
+    facts,
+    selected: facts.map((f, i) => i),
+    title: payload.owner ? '核对本体更新提案' : '核对「' + payload.name + '」的构建结果',
+    detail: `将关联 ${payload.docs.length} 份材料。抽取到 ${facts.length} 条候选关系，可逐项选择。已关联的原文均可检索。`,
+  };
+  renderTurn(t);
+  await storeChat(chatOf(t.id));
+}
+async function textDoc(text, name) {
+  return uploadFile(new File([text], name + '.txt', { type: 'text/plain' }));
+}
+async function submitText(raw, o = {}) {
+  try {
+    let text = (raw || '').trim();
+    if (STATE.busy) return;
+    if (STATE.scope)
+      for (const ont of ONTS) {
+        if (text.includes('@' + ont.name)) {
+          addReference(ont.id);
+          text = text.replaceAll('@' + ont.name, '').trim();
+        }
+      }
+    const file = STATE.attach,
+      c = curChat();
+    const id =
+      o.agent ||
+      STATE.agent ||
+      (STATE.homeMode === 'build' || (file && STATE.attachMode === 'new')
+        ? 'build'
+        : file
+        ? 'update'
+        : detectIntent(text) || 'qa');
+    const a = AGENT(id);
+    if (!a || a.enabled === false) throw Error('该 Agent 已停用');
+    const kind = agentBase(id);
+    if (kind !== 'qa' && a.perm === '只读') throw Error('该 Agent 的权限为只读');
+    setAgent(null);
+    if (kind === 'qa' && !file) return ask(text, { agent: id, via: o.via });
+    if (kind === 'qa' && file) throw Error('请使用构建或更新 Agent 添加材料');
+    const owner = c.scope,
+      version = ONTS.find((x) => x.id === owner)?.version;
+    const t = addTurn(text || file?.name || '新建本体', kind, { agent: id, via: o.via });
+    t.when = new Date().toLocaleDateString();
+    STATE.attach = null;
+    renderAttach();
+    try {
+      const keys = file ? [await uploadFile(file.file)] : [];
+      if (file) await refresh();
+      if (kind === 'build') {
+        t.build = {
+          name: guessName(text || file?.name || ''),
+          template: recommendTemplate(text),
+          note: '',
+          docs: keys,
+        };
+        renderBuild(t);
+      } else if (explicitEdit(text)) {
+        t.review = {
+          api: 'version',
+          payload: { owner, version, ...explicitEdit(text) },
+          title: '核对实例变更',
+          detail: text,
+        };
+        renderReview(t);
+      } else if (/^(?:请)?(?:删除|移除|合并|设置)/.test(text)) {
+        throw Error(
+          '请使用“删除实例「名称」”“移除关系：起点 → 关系 → 终点”“合并「别名」到「名称」”或“设置「实例」的属性名为值”'
+        );
+      } else if (isRename(text)) {
+        const m = text.match(
+          /(?:把|将)?[「“"]?(.+?)[」”"]?\s*(?:重命名为|改名为|更名为|改为|改成)\s*[「“"]?(.+?)[」”"]?[。！]?$/
+        );
+        if (!m) throw Error('请使用“把「原名称」改名为「新名称」”');
+        t.review = {
+          api: 'version',
+          payload: { operation: 'rename', owner, version, old: m[1].trim(), name: m[2].trim() },
+          title: '重命名实例',
+          detail: m[1] + ' → ' + m[2],
+        };
+        renderReview(t);
+      } else if (keys.length || text.replace(/^(?:补充|新增|添加|更新|修改)(?:当前)?本体$/, '').length > 3) {
+        if (!keys.length) {
+          keys.push(await textDoc(text, '对话补充'));
+          await refresh();
+        }
+        await preview(t, { owner, version, docs: keys });
+      } else {
+        t.error = '请上传材料，或输入“补充：环节依赖系统”“把「原名称」改名为「新名称」”。';
+        renderTurn(t);
+      }
+    } catch (e) {
+      t.error = e.message;
+      renderTurn(t);
+    }
+    await storeChat(c);
+  } catch (e) {
+    showError(e);
+  }
+}
+const turnFor = (b) => chatOf(b.dataset.t)?.turns.find((t) => t.id === b.dataset.t);
+async function lockedButton(button, fn) {
+  if (button.disabled) return;
+  button.disabled = true;
+  try {
+    return await fn();
+  } finally {
+    button.disabled = false;
+  }
+}
+ACTIONS['review-build'] = (b) =>
+  lockedButton(b, async () => {
+    const t = turnFor(b),
+      draft = t.build;
+    if (!draft.name.trim()) throw Error('请填写本体名称');
+    const docs = [...draft.docs];
+    if (draft.note.trim()) docs.push(await textDoc(draft.note, '构建补充说明'));
+    if (!docs.length) throw Error('请勾选来源材料，上传文件或填写业务事实');
+    await refresh();
+    const payload = { name: draft.name, template: draft.template, note: draft.note, docs };
+    if (draft.mode && draft.mode !== 'local') {
+      t.serviceRequest = { ...payload, mode: draft.mode, requestId: t.id };
+      await storeChat(chatOf(t.id));
+      watchBuild(t);
+    } else await preview(t, payload);
+  });
+ACTIONS['commit-turn'] = (b) =>
+  lockedButton(b, async () => {
+    const t = turnFor(b),
+      r = t.review;
+    const info = await api(r.api, { ...r.payload, selected: r.selected, requestId: t.id });
+    t.done = {
+      owner: info.id,
+      title:
+        info.name +
+        ' v' +
+        info.version +
+        ' 已保存 · ' +
+        info.instances +
+        ' 个实例、' +
+        info.relations +
+        ' 条关系',
+    };
+    delete t.review;
+    delete t.build;
+    await storeChat(chatOf(t.id));
+    await refresh();
+    renderTurn(t);
+    calculateRuns();
+    renderSide();
+    renderTop();
+  });
+ACTIONS['discard-turn'] = async (b) => {
+  const t = turnFor(b);
+  delete t.review;
+  delete t.build;
+  t.done = { title: '已放弃本次提案' };
+  renderTurn(t);
+  await storeChat(chatOf(t.id));
+};
+ACTIONS['trial-turn'] = (b) => {
+  const t = turnFor(b);
+  modal(
+    '试问草案',
+    `<form id="trial-form"><label class="field"><span>查询已勾选的候选关系与来源材料</span><input name="q" required></label><button class="tbtn primary">查询</button><div class="doc" id="trial-result"></div></form>`
+  );
+  $('#trial-form').onsubmit = async (e) => {
+    e.preventDefault();
+    try {
+      const r = await api('trial', {
+        ...t.review.payload,
+        selected: t.review.selected,
+        question: e.target.elements.q.value,
+      });
+      $('#trial-result').textContent =
+        r.results.map((x) => x.labels.join(' → ') + ' ' + x.excerpt).join('\n') || '未找到相关依据';
+    } catch (err) {
+      showError(err);
+    }
+  };
+};
+document.addEventListener('input', (e) => {
+  const key = e.target.dataset.build;
+  if (!key) return;
+  const t = chatOf(e.target.closest('.turn').id)?.turns.find((t) => t.id === e.target.closest('.turn').id);
+  if (t?.build) t.build[key] = e.target.value;
+});
+document.addEventListener('change', async (e) => {
+  const el = e.target,
+    article = el.closest('.turn');
+  if (!article) return;
+  const c = chatOf(article.id),
+    t = c.turns.find((t) => t.id === article.id);
+  try {
+    if (el.name === 'fact')
+      t.review.selected = $$('input[name=fact]:checked', article).map((x) => Number(x.value));
+    else if (el.name === 'build-doc')
+      t.build.docs = $$('input[name=build-doc]:checked', article).map((x) => x.value);
+    else if (el.hasAttribute('data-build-file')) {
+      for (const f of el.files) t.build.docs.push(await uploadFile(f));
+      await refresh();
+      renderBuild(t);
+    } else if (!el.dataset.build) return;
+    await storeChat(c);
+  } catch (err) {
+    showError(err);
+  }
+});
+async function commitSchema(form) {
+  const id = STATE.ontSel,
+    draft = workingSchema(id);
+  try {
+    await lockedButton(form.querySelector('[type=submit]'), async () => {
+      await api('version', {
+        owner: id,
+        version: draft.baseVersion,
+        operation: 'schema',
+        concepts: draft.concepts,
+        schema: draft.schema,
+        note: form.elements.note.value,
+        diff: schemaDiff(id),
+      });
+      drafts.delete(id);
+      await refresh();
+      $('#dlg').close();
+      STATE.ontTab = 'versions';
+      renderOntologyPage();
+      toast('新版本已保存');
+    });
+  } catch (err) {
+    showError(err);
+  }
+}
+function confirmVersion(owner, operation, extra, title, detail) {
+  const version = ONTS.find((o) => o.id === owner).version;
+  modal(
+    title,
+    `<p>${esc(
+      detail
+    )}</p><div class="pacts"><button class="tbtn primary" id="version-ok">确认保存新版本</button><button class="tbtn ghost" data-act="dclose">取消</button></div>`
+  );
+  $('#version-ok').onclick = (e) =>
+    lockedButton(e.currentTarget, async () => {
+      await api('version', { owner, version, operation, ...extra });
+      await refresh();
+      $('#dlg').close();
+      if (STATE.view === 'files') renderFilesPage();
+      else renderOntologyPage();
+      toast('已保存新版本');
+    }).catch(showError);
+}
+ACTIONS.rollback = (b) =>
+  confirmVersion(
+    STATE.ontSel,
+    'rollback',
+    { target: Number(b.dataset.v) },
+    '回退到 v' + b.dataset.v,
+    '将选中版本的图谱和来源材料恢复为一个新版本。'
+  );
+ACTIONS.unlink = (b) =>
+  confirmVersion(
+    b.dataset.o,
+    'unlink',
+    { doc: b.dataset.id },
+    '从本体移除文件',
+    '移除《' + docById(b.dataset.id).name + '》以及仅由它支持的关系，原文件保留在文件库。'
+  );
+ACTIONS['link-doc'] = (b) => {
+  const d = docById(b.dataset.id),
+    choices = ONTS.filter((o) => !d.onts.includes(o.id));
+  if (!choices.length) return toast('已关联所有本体');
+  modal(
+    '关联本体',
+    `<label class="field"><span>目标本体</span><select id="link-owner">${options(
+      choices.map((o) => [o.id, o.name]),
+      choices[0].id
+    )}</select></label><button id="link-confirm" class="tbtn primary">生成提案</button>`
+  );
+  $('#link-confirm').onclick = async () => {
+    const owner = $('#link-owner').value;
+    $('#dlg').close();
+    newChat(null, { scope: owner });
+    const t = addTurn('关联《' + d.name + '》', 'update', { agent: 'update' });
+    try {
+      await preview(t, { owner, version: ONTS.find((o) => o.id === owner).version, docs: [d.id] });
+    } catch (e) {
+      showError(e);
+    }
+  };
+};
+
+ACTIONS['inspect-field'] = (b) => {
+  const owner = b.dataset.owner,
+    id = b.dataset.id;
+  showDS(owner);
+  if (!N[id]) return toast('此记录已从当前版本移除');
+  if (b.dataset.kind === 'concept') focusConcept(id);
+  else focusEntity(id);
+};
