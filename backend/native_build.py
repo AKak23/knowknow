@@ -29,6 +29,11 @@ def settings():
     return value
 
 
+def is_kimi_coding(cfg):
+    return (urlsplit(cfg.get('base_url', '').strip()).hostname == 'api.kimi.com'
+            and cfg.get('model', '').strip() == 'kimi-for-coding')
+
+
 def ready():
     try:
         cfg = settings()

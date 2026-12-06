@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 
 from . import store
-from .native_build import settings, write_state
+from .native_build import is_kimi_coding, settings, write_state
 from .native_projection import project
 
 
@@ -32,6 +32,11 @@ async def build(path, token, folder):
     cfg.llm.backend='openai'
     cfg.llm.base_url=config['base_url'].strip()
     cfg.llm.model=config['model'].strip()
+    # The Kimi coding gateway rejects the extractor's default sampling temperature.
+    if is_kimi_coding(config):
+        cfg.llm.temperature = 0.6
+        cfg.llm.extra_body = {"thinking": {"type": "disabled"}}
+        cfg.llm.max_tokens = 12000
     cfg.ontology_profiles['default'].ontology_name=request['name']
     stages={'extract':'按原文抽取','global_brief':'归纳文档','synthesize':'合并业务概念','materialize':'生成实例与关系',
             'repair':'核对证据','compile_rules':'整理规则','validation':'校验本体','saving':'保存构建结果'}

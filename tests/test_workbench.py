@@ -22,6 +22,18 @@ class WorkbenchTest(unittest.TestCase):
         db.execute('INSERT INTO docs VALUES(?,?,?)', (d['id'],store.dumps(d),raw))
         return d
 
+    def test_native_question_can_find_property_outside_document_name_anchor(self):
+        graph = dict(docs=['doc'], edges=[], concepts=[dict(id='type', name='保留顶级域名')],
+                     instances=[dict(id='r', name='RFC 2606', type='data'),
+                                dict(id='t', name='.example', type='data', concept='type',
+                                     props={'用途': 'documentation'}, propChunks={'用途': ['second']})])
+        doc = dict(chunks=[dict(id='first', text='RFC 2606 Introduction'),
+                           dict(id='second', text='Use .example for documentation.')])
+        with patch.object(retrieval, 'published', return_value=({'engine': 'evidence_first'}, graph)), \
+             patch.object(retrieval, 'document', return_value=doc):
+            hits, _ = retrieval.search_one(None, 'o', 'RFC 2606 推荐哪个顶级域名？')
+        self.assertIn('second', [hit['chunk'] for hit in hits])
+
     def test_queries_use_direction_and_scope(self):
         with store.connection(self.db) as db:
             for q, expected in [('装维调度系统支撑哪些环节？','工单派发'),('开通激活前要满足什么条件？','光功率达标'),('资源核查失败会影响哪些环节？','竣工回单')]:

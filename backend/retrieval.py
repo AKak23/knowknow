@@ -77,6 +77,7 @@ def search_one(db, owner, question):
                 paths[k]=dict(id='path_'+owner+'_'+e['id']+'_'+k,nodes=ns+[b],edges=es+[e['id']],chunks=[k],title=label)
     # Do not use a general installation excerpt as evidence of a price.
     allowed={k for k in chunks if not FEES.search(question) or re.search('收费|费用|计费|资费|价格|元/月',texts[k])}
+    eligible = allowed
     mode, direct = grounded_routes(nodes,edges,question,anchors,chunks)
     direct = [row for row in direct if row[0] in allowed]
     if direct:
@@ -91,6 +92,21 @@ def search_one(db, owner, question):
         return [Hit(k,i) for i,k in enumerate(sorted((k for k in allowed if scores.get(k,0)>0),key=scores.get,reverse=True),1)]
     blend=rrf_fuse({'text':ranked(lexical),'graph':ranked(graph_scores)}, {'text':1,'graph':1})
     selected=list(dict.fromkeys(row[0] for row in direct))[:12] if direct else dedupe_by_doc(sorted(blend,key=blend.get,reverse=True),sources,4)[:6]
+    if info.get('engine') == 'evidence_first' and not direct:
+        # A document name in the question can anchor unrelated edges. Also rank
+        # original passages and grounded instance properties across the whole ontology.
+        evidence = dict(lexical)
+        concepts = {c['id']: c['name'] for c in g['concepts']}
+        for node in nodes.values():
+            kind = concepts.get(node.get('concept'), '')
+            for field, refs in node.get('propChunks', {}).items():
+                value = str(node.get('props', {}).get(field, ''))
+                score = relevance(terms(' '.join([kind, node['name'], field, value])))
+                for k in refs:
+                    if k in lexical:
+                        evidence[k] = max(evidence[k], lexical[k] + score)
+        passages = sorted((k for k in eligible if evidence[k] > 0), key=evidence.get, reverse=True)[:6]
+        selected = list(dict.fromkeys([*passages, *selected]))
     results=[]
     for k in selected:
         c=chunks[k]
