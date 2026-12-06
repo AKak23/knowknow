@@ -54,8 +54,13 @@ def project(ontology, instances, docs):
             graph['edges'].append(dict(id=uid('edge',edge['relationId']),schema=link[0],label=link[1],source=a,target=b,chunks=refs(edge)))
     for raw in ontology.get('tags',[]):
         if refs(raw):
-            graph['concepts'].append(dict(id=uid('rule',raw['tagId']),name=raw['tagName'],type='rule',
-                                         attrs=[],chunks=refs(raw),**{'def':raw['tagDesc']},**position(graph['concepts'])))
+            rule_id = uid('rule', raw['tagId'])
+            graph['concepts'].append(dict(id=rule_id, name=raw['tagName'], type='rule',
+                                         attrs=[], chunks=refs(raw), **{'def': raw['tagDesc']}, **position(graph['concepts'])))
+            for oid in raw.get('scopeObjectIds', []):
+                if oid in objects:
+                    graph['schema'].append(dict(id=uid('scope', f"{oid}:{raw['tagId']}"), label='适用规则',
+                                                source=objects[oid], target=rule_id, chunks=refs(raw)))
     for raw in ontology.get('actions',[]):
         detail=json.loads(raw['infoDetail'])
         if refs(detail):

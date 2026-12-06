@@ -142,6 +142,13 @@ def query(db, body):
             for key,value in n.get('props',{}).items():
                 if key in q or '属性' in q:
                     add_field(n,'instance',key,value,n.get('propChunks',{}).get(key,[]))
+        if info.get('engine') == 'evidence_first' and re.search('条件|前置|要求|规则|资格', q):
+            concepts = {c['id']: c for c in graph['concepts']}
+            scoped_rules = {e['target'] for e in graph['schema'] if e['label'] == '适用规则'
+                            and terms(concepts[e['source']]['name']) & terms(q)}
+            for rule in graph['concepts']:
+                if rule['type'] == 'rule' and (rule['id'] in scoped_rules or rule['name'] in q):
+                    add_field(rule, 'concept', '规则说明', rule['def'], rule.get('chunks', []))
         for c in graph['concepts']:
             if (c['name'] in q and re.search('定义|概念|含义|是什么|属性',q)) or (info.get('engine')=='evidence_first' and re.search('有哪些概念|哪些类型|列出.*概念',q)):
                 add_field(c,'concept','概念定义',c['def'] or c['name'],c.get('chunks',[]))

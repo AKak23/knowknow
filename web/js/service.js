@@ -3,13 +3,18 @@ const revisions = new Map(),
   savedRecords = new Map(),
   pendingWrites = new Map();
 const AGENT_RUNS = [];
-let serviceBuild = false, modelBuild = false;
+let serviceBuild = false,
+  modelBuild = false;
 
 async function api(path, body, signal) {
   const options =
     body === undefined
       ? {}
-      : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
+      : {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        };
   const response = await fetch('/api/' + path, { ...options, signal });
   const data = await response.json();
   if (!response.ok) throw Error(data.error || '请求失败');
@@ -26,7 +31,12 @@ function persist(kind, id, data) {
     .catch(() => {})
     .then(async () => {
       if (savedRecords.get(key) === value) return;
-      const result = await api('record', { kind, id, data: JSON.parse(value), rev: revisions.get(key) || 0 });
+      const result = await api('record', {
+        kind,
+        id,
+        data: JSON.parse(value),
+        rev: revisions.get(key) || 0,
+      });
       revisions.set(key, result.rev);
       savedRecords.set(key, value);
     });
@@ -47,9 +57,10 @@ function storeChat(c) {
   });
 }
 function saveOrg() {
-  return Promise.all([...PROJECTS.map((p) => persist('project', p.id, p)), ...CHATS.map(storeChat)]).catch(
-    showError
-  );
+  return Promise.all([
+    ...PROJECTS.map((p) => persist('project', p.id, p)),
+    ...CHATS.map(storeChat),
+  ]).catch(showError);
 }
 function persistAgent(a) {
   return persist('agent', a.id, a);
@@ -89,7 +100,8 @@ function calculateRuns() {
 }
 async function refresh(initial = false) {
   const data = await api('catalog');
-  serviceBuild = data.serviceBuild; modelBuild = data.modelBuild;
+  serviceBuild = data.serviceBuild;
+  modelBuild = data.modelBuild;
   const active = CUR_DS || 'o1';
   ONTS.splice(0, ONTS.length, ...data.ontologies);
   DOCS.splice(0, DOCS.length, ...data.docs);
@@ -198,57 +210,149 @@ function prepareAnswer(t) {
 }
 function renderAnswer(t) {
   prepareAnswer(t);
-  const rows = t.answer.results,
-    body = $('#' + t.id + ' .abody');
-  const fields = t.answer.fields || [];
+  const body = $('#' + t.id + ' .abody');
+  const { results: rows, fields = [], claims = [] } = t.answer;
+  const versions = Object.entries(t.answer.versions)
+    .map(([id, v]) => ontNameOf(id) + ' v' + v)
+    .join(' · ');
+  const basis = body.closest('.turn').querySelector('.abasis');
+  if (basis) basis.textContent = '基于 ' + versions;
+  const steps = [
+    ['选择本体', versions],
+    ['检索原文', '命中 ' + t.A.chunks.length + ' 个片段'],
+  ];
+  if (t.A.paths.length) steps.push(['匹配图谱关系', t.A.paths.length + ' 条有出处的路径']);
+  if (fields.length) steps.push(['读取本体记录', fields.length + ' 项属性或规则']);
+  if (claims.length) steps.push(['核对引用', claims.length + ' 条结论附有匹配原文的引文']);
+  const elapsed = Number.isFinite(t.queryMs) ? ' · ' + (t.queryMs / 1000).toFixed(1) + 's' : '';
+  const trace = `<details class="trace"><summary><span class="tsum">${I(
+    'branch',
+    's'
+  )}推理过程 <span class="mono muted">${steps.length} 步${elapsed}</span></span>${I(
+    'down',
+    's chev'
+  )}</summary><ol class="steps">${steps
+    .map(
+      ([label, detail], i) =>
+        `<li class="step"><span class="si">${I('check', 's')}</span><span class="sn">${
+          i + 1
+        }</span><span class="stt"><b>${esc(label)}</b>${esc(detail)}</span></li>`
+    )
+    .join('')}</ol></details>`;
   if (!rows.length && !fields.length) {
     body.innerHTML =
-      '<div class="reject"><p class="lead">当前本体中没有检索到能回答这个问题的依据。</p><p class="rdetail">可换用材料里的术语，或上传并关联相关文件后再查询。</p></div>';
+      trace +
+      '<div class="reject"><p class="lead">当前本体中没有检索到能回答这个问题的依据。</p></div>';
     return;
   }
-  const versions = Object.entries(t.answer.versions)
-    .map(([id, v]) => esc(ontNameOf(id)) + ' v' + v)
-    .join(' · ');
-  const cited=(id,quote)=>citeBtn(id,t.A.chunks.indexOf(id)+1,quote);
-  const claims=(t.answer.claims || []).map(x=>`<p class="lead">${esc(x.text)} ${cited(x.source,x.quote)}</p><p class="muted sm">“${esc(x.quote)}”</p>`).join('');
-  body.innerHTML = `${claims}${t.answer.modelNotice?'<p class="note">'+esc(t.answer.modelNotice)+'</p>':''}<p class="lead">${esc(
-    fields.length
-      ? '查询到以下本体记录。'
-      : t.answer.summary || '检索到 ' + t.A.chunks.length + ' 段相关原文。'
-  )}</p>${fields
+  const graph = DATASETS[t.ds];
+  const nodes = new Map();
+  for (const [kind, items] of [
+    ['concept', graph.concepts],
+    ['ent', graph.instances],
+  ]) {
+    for (const n of items) {
+      const item = { ...n, kind };
+      nodes.set(n.id, item);
+    }
+  }
+  const names = new Map();
+  for (const n of nodes.values()) {
+    if (n.name) names.set(n.name, names.has(n.name) ? null : n);
+  }
+  const pattern = [...names.keys()]
+    .filter((k) => names.get(k))
+    .sort((a, b) => b.length - a.length)
+    .map((k) => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+    .join('|');
+  const nodeButton = (n, label) =>
+    `<button type="button" class="ent t-${esc(n.type)}" data-act="${n.kind}" data-id="${esc(
+      n.id
+    )}">${esc(label)}</button>`;
+  function annotate(text) {
+    if (!pattern) return esc(text);
+    return String(text)
+      .split(new RegExp('(' + pattern + ')', 'g'))
+      .map((s, i) => (i % 2 ? nodeButton(names.get(s), s) : esc(s)))
+      .join('');
+  }
+  const cite = (id, quote) => citeBtn(id, t.A.chunks.indexOf(id) + 1, quote);
+  const claimRows = claims
+    .map((c) => {
+      const rule = fields.find(
+        (f) => f.key === '规则说明' && f.chunks?.includes(c.source) && f.value.includes(c.quote)
+      );
+      const mapped =
+        rule &&
+        [...nodes.values()].find(
+          (n) =>
+            n.kind === 'concept' &&
+            (n.owner || t.ds) === rule.owner &&
+            (n.id === rule.node || n.id === rule.owner + '_' + rule.node)
+        );
+      return `<li><p class="lead">${annotate(c.text)} ${cite(
+        c.source,
+        c.quote
+      )}</p><p class="muted sm">${mapped ? nodeButton(mapped, mapped.name) + ' · ' : ''}“${esc(
+        c.quote
+      )}”</p></li>`;
+    })
+    .join('');
+  const evidence = rows
+    .map((r, i) => {
+      const path = r.path && t.A.paths.includes(r.path.id) ? r.path : null;
+      const route = path
+        ? path.nodes
+            .map(
+              (id, j) =>
+                (j ? ' —' + esc(r.relations[j - 1]) + '→ ' : '') +
+                (nodes.has(id) ? nodeButton(nodes.get(id), r.labels[j]) : esc(r.labels[j]))
+            )
+            .join('')
+        : '';
+      return `<li class="dep" ${
+        path ? 'data-path="' + esc(path.id) + '"' : ''
+      }><button class="dn mono" data-act="${path ? 'path' : 'chunk'}" data-id="${esc(
+        path?.id || r.chunk
+      )}">${String(i + 1).padStart(2, '0')}</button><p>${
+        route ? '<strong>' + route + '</strong><br>' : ''
+      }${annotate(r.excerpt)} ${cite(r.chunk, r.excerpt)}</p></li>`;
+    })
+    .join('');
+  const fieldRows = fields
     .map(
       (f) =>
         `<p class="note"><button class="tbtn sm" data-act="inspect-field" data-owner="${esc(
           f.owner
-        )}" data-id="${esc(f.node)}" data-kind="${esc(f.kind)}">${esc(f.name)}</button> ${esc(f.key)} · ${esc(
-          f.value
-        )} ${(f.chunks || []).map(id=>cited(id)).join(' ')}</p>`
+        )}" data-id="${esc(f.node)}" data-kind="${esc(f.kind)}">${esc(f.name)}</button> ${esc(
+          f.key
+        )} · ${esc(f.value)} ${(f.chunks || []).map((k) => cite(k)).join(' ')}</p>`
     )
-    .join('')}<ol class="deps">${rows
-    .map((r, i) => {
-      const path = r.path && t.A.paths.includes(r.path.id) ? r.path : null;
-      const route = path
-        ? r.labels
-            .map((name, j) => (j ? ' —' + esc(r.relations[j - 1]) + '→ ' + esc(name) : esc(name)))
-            .join('')
-        : '';
-      return `<li class="dep" ${
-        path ? 'data-path="' + path.id + '"' : ''
-      }><button class="dn mono" data-act="${path ? 'path' : 'chunk'}" data-id="${
-        path?.id || r.chunk
-      }">${String(i + 1).padStart(2, '0')}</button><p>${
-        route ? '<strong>' + route + '</strong><br>' : ''
-      }${esc(r.excerpt)} ${citeBtn(r.chunk, t.A.chunks.indexOf(r.chunk) + 1)}</p></li>`;
-    })
-    .join('')}</ol><div class="afoot"><span class="basis mono">${versions} · ${
-    t.A.paths.length
-  } 条路径</span><div class="grow"></div>${
-    t.A.paths.length
-      ? `<button class="abtn" data-act="overview" data-t="${t.id}">在画布查看路径</button>`
-      : ''
-  }<button class="abtn" data-act="copy" data-t="${
-    t.id
-  }">复制</button><button class="abtn" data-act="flag">指出问题</button></div>`;
+    .join('');
+  const details = fieldRows + '<ol class="deps">' + evidence + '</ol>';
+  const lead =
+    t.answer.summary ||
+    (fields.length ? '查询到以下本体记录。' : '检索到 ' + t.A.chunks.length + ' 段相关原文。');
+  body.innerHTML =
+    trace +
+    (claimRows
+      ? '<ol class="claim-list">' + claimRows + '</ol>'
+      : '<p class="lead">' + annotate(lead) + '</p>') +
+    (t.answer.modelNotice ? '<p class="note">' + esc(t.answer.modelNotice) + '</p>' : '') +
+    (claimRows
+      ? '<details class="answer-evidence"><summary>查看检索记录与图谱路径</summary>' +
+        details +
+        '</details>'
+      : details) +
+    `<div class="afoot"><span class="basis mono">${esc(versions)} · ${
+      t.A.paths.length
+    } 条路径</span><div class="grow"></div>${
+      t.A.paths.length
+        ? `<button class="abtn" data-act="overview" data-t="${t.id}">在画布查看路径</button>`
+        : ''
+    }<button class="abtn" data-act="copy" data-t="${
+      t.id
+    }">复制</button><button class="abtn" data-act="flag">指出问题</button></div>`;
 }
 let queryController;
 function stopRun() {
@@ -267,7 +371,9 @@ async function ask(q, o = {}) {
   updateSend();
   $('#' + turn.id + ' .abody').textContent = '正在查询本体和原文…';
   try {
+    const started = performance.now();
     turn.answer = await api('query', { question: q, scopes: refs }, controller.signal);
+    turn.queryMs = performance.now() - started;
     renderAnswer(turn);
     if (chat === curChat() && turn.A.paths.length) {
       switchDS(ds);

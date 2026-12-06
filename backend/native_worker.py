@@ -51,7 +51,13 @@ async def build(path, token, folder):
                                                                           domain_text='',defer_connectivity=True)
     finally:
         await client.aclose()
-    graph=project(result.ontology.model_dump(),result.instances.model_dump(),docs)
+    ontology = result.ontology.model_dump()
+    # The upstream executable export strips descriptive rules. The workbench
+    # also publishes these as cited knowledge, while keeping its action export.
+    full = folder / 'ontology.full.json'
+    if full.is_file():
+        ontology['tags'] = json.loads(full.read_text(encoding='utf-8'))['tags']
+    graph=project(ontology,result.instances.model_dump(),docs)
     if not graph['concepts']:
         raise ValueError('未抽取到有原文依据的本体，请核对材料内容和模型输出')
     from .ontology import ident

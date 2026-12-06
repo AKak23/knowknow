@@ -42,7 +42,7 @@ function useTurn(tid) {
     if (STATE.active && STATE.active.ds !== t.ds) STATE.active = null;
     renderLayers(); renderInspector();
   }
-  if (t.A && t.A.paths.length && STATE.active !== t) { STATE.active = t; STATE.selPath = null; STATE.selChunk = null; renderLayers(); }
+  if (t.A && STATE.active !== t) { STATE.active = t; STATE.selPath = null; STATE.selChunk = null; renderLayers(); }
 }
 function ensurePanel() { if (!STATE.panel) openPanel(); }
 function overview(replay = true) {

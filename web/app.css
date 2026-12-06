@@ -1014,3 +1014,8 @@ body.reduce .spin{border-top-color:var(--lime);border-right-color:var(--lime)}
 .relation-ends{display:grid;grid-template-columns:minmax(0,1fr) 18px minmax(0,1fr);align-items:end;gap:8px}.relation-ends>.ico{margin-bottom:12px}.relation-ends .field{min-width:0}.relation-ends select{width:100%}
 
 .chunk .ctext { white-space: pre-wrap; }
+.claim-list { padding-inline-start: 1.8rem; }
+.claim-list li { margin-block: .8rem; padding-left: .3rem; }
+.claim-list li::marker { color: var(--tx4); font-family: var(--mono); }
+.claim-list p { margin-block: .35rem; }
+.answer-evidence > summary { cursor: pointer; color: var(--tx2); font-size: 13px; margin-block: .8rem; }
