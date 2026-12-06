@@ -5,3 +5,4 @@ __pycache__/
 ._*
 
 /config/model.local.json
+/config/vector.local.json

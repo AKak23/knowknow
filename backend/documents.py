@@ -41,7 +41,7 @@ def office_pages(raw, ext):
         return pages
 
 
-def read_pages(name, raw):
+def read_pages(name, raw, *, format_triples=True):
     ext = Path(name).suffix.lower().strip('.')
     if ext in ('docx', 'xlsx', 'pptx'):
         try:
@@ -63,7 +63,7 @@ def read_pages(name, raw):
             value = raw.decode(encoding)
             if '\x00' in value:
                 raise ValueError('请使用 UTF-8 或 GB18030 编码')
-            if ext == 'json':
+            if ext == 'json' and format_triples:
                 data = json.loads(value)
                 rows = data.get('triples', data.get('关系', [data])) if isinstance(data, dict) else data
                 if isinstance(rows, list):

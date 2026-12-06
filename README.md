@@ -108,3 +108,15 @@ NODE_PATH=../knowknow-local-dev/knowknow-webui/node_modules node tests/browser.c
 ```sh
 NODE_PATH=../knowknow-local-dev/knowknow-webui/node_modules node tests/model_flow.cjs
 ```
+
+## 文件、项目 Wiki 与混合检索
+
+上传文件时，工作台按页分块，调用 KnowKnow 知识工程的 ONNX 编码器，将片段 ID 和归一化向量一同写入本机 SQLite。文件详情支持阅读全文、下载原件、检查索引覆盖数和重建索引。缺少模型时仍可保存文件，文件详情会显示错误。历史文件可点「建立索引」。进入「文件库 → 项目视图 → 进入项目库」，可在「Wiki」阅读带出处的文件与概念条目、编写项目笔记，在「向量索引」用同义问法检索本项目的原文片段。
+
+问答仅检索所选本体的来源文件。向量按余弦相似度精确排序，与词项、图谱两路通过原项目的加权 RRF 融合。已定位的直接关系路径优先展示。展开回答的「推理过程」可查看命中片段的通道、向量排名和余弦值。引用沿用入库时的片段 ID。SQLite 适用于本地文档规模，当前查询会扫描范围内的向量，无需启动 ClickHouse。
+
+向量配置位于 `config/vector.json`。可在未跟踪的 `config/vector.local.json` 写入本机覆盖项，或用 `KNOWKNOW_VECTOR_CONFIG` 指定覆盖配置。对话模型配置独立。变更模型、维度或权重版本后，旧空间的向量不会参与新空间查询，请在文件页重建。更新同名模型权重时同步更改 `revision`。
+
+- **本地编码**。本机已配置中文 BGE 512 维模型。新机器在本项目运行 `python3 scripts/setup_vector_model.py` 准备经 SHA-256 校验的权重。在供编码器使用的 Python 环境安装 `onnxruntime numpy transformers==4.52.4`，把解释器的绝对路径写入向量配置的 `python`。保留相邻原项目 `knowknow-local-dev/knowknow-knowledge-engineering/embed` 目录。
+- **原项目向量服务或兼容网关**。设置 `provider` 为 `http`，填写服务的 `base_url`（不含末尾的 `/embeddings`）、`model`、`revision`、`dimension` 及所需的 `api_key`。文件正文和查询文本会发送到该向量服务。
+- **检索参数**。`batch_size` 控制编码批量，`top_k` 和 `min_cosine` 控制向量候选。`weights` 中的 `dense`、`text`、`graph` 分别调节三路排序的贡献。

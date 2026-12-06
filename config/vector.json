@@ -1,0 +1,14 @@
+{
+  "provider": "local",
+  "model": "bge-small-zh-v1.5",
+  "revision": "75c43b069aac4d136ba6bc1122f995fedcfd2781-int8",
+  "dimension": 512,
+  "model_dir": "data/models/bge-small-zh-v1.5",
+  "python": "",
+  "base_url": "",
+  "api_key": "",
+  "batch_size": 16,
+  "min_cosine": 0.45,
+  "top_k": 8,
+  "weights": {"dense": 1.0, "text": 1.0, "graph": 1.0}
+}

@@ -1019,3 +1019,13 @@ body.reduce .spin{border-top-color:var(--lime);border-right-color:var(--lime)}
 .claim-list li::marker { color: var(--tx4); font-family: var(--mono); }
 .claim-list p { margin-block: .35rem; }
 .answer-evidence > summary { cursor: pointer; color: var(--tx2); font-size: 13px; margin-block: .8rem; }
+
+.project-tabs{margin:10px 0 16px}.wiki-grid{display:grid;grid-template-columns:minmax(170px,26%) minmax(0,1fr);border-top:1px solid var(--line);min-height:360px}
+.wiki-grid nav{padding:18px 14px 20px 0;border-right:1px solid var(--line)}.wiki-grid nav h4{margin:20px 0 6px;color:var(--muted)}
+.wiki-item{display:block;text-align:left;padding:8px 10px;width:100%;border-radius:5px;background:transparent;color:inherit;border:0;cursor:pointer}
+.wiki-item[aria-current=true]{background:var(--panel,#22272a);box-shadow:inset 2px 0 #c8f55a}.wiki-article,.vector-pane{padding:20px clamp(16px,3vw,42px);line-height:1.8}
+.wiki-article p,.vector-pane p{overflow-wrap:anywhere}.wiki-text,.document-reader p{white-space:pre-wrap}.wiki-article small,.vector-pane small{color:var(--muted)}
+.wiki-source{max-width:100%;white-space:normal}.document-reader{padding:0}.reader-actions{margin:12px 0}.vector-pane{border-top:1px solid var(--line)}
+#vector-search-form{display:flex;align-items:end;gap:10px;margin-top:30px}#vector-search-form .field{flex:1;margin:0}#vector-matches article{padding:15px 0;border-bottom:1px solid var(--line)}
+@media(max-width:720px){.wiki-grid{grid-template-columns:1fr}.wiki-grid nav{border-right:0;max-height:200px;overflow:auto}.vector-pane .olink{flex-wrap:wrap}}
+#dlg:has(.document-reader){width:min(880px,94vw)}.document-reader p{max-width:72ch;margin:0 auto 20px;line-height:1.9}

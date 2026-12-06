@@ -9,7 +9,7 @@ import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote, unquote, urlsplit
-from backend import store, documents, ontology, retrieval, ontology_service, native_build
+from backend import store, documents, ontology, retrieval, ontology_service, native_build, vector_index
 
 WEB=store.ROOT/'web'
 FILE_LIMIT=16*1024**2
@@ -56,14 +56,30 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError('每个文件最大 16 MiB')
                 doc=documents.parse(name,raw)
                 doc.update(projects=data.get('projects',[]),updated=store.now())
+            if post and path in ('/api/upload','/api/reindex'):
+                if path == '/api/reindex':
+                    with store.connection(self.server.db) as db:
+                        doc = store.document(db, data['id'])
+                cfg = vector_index.config()
+                vector_error = ''
+                try:
+                    embeddings = vector_index.prepare(doc,cfg)
+                except vector_index.VectorError as err:
+                    vector_error = str(err)
             if post and path in ('/api/model-build','/api/model-status'):
                 result=(self.server.jobs.submit(data) if path.endswith('build') else self.server.jobs.status(data['token']))
                 return self.reply(200,store.dumps(result).encode())
-            with store.connection(self.server.db,post and path not in ('/api/query',)) as db:
+            with store.connection(self.server.db,post and path not in ('/api/query','/api/vector-search')) as db:
                 if not post and path=='/api/health':
                     result={'status':'ok','app':'knowknow-workbench','database':str(self.server.db.resolve())}
                 elif not post and path=='/api/catalog':
                     result=store.catalog(db)
+                    cfg = vector_index.config()
+                    counts, errors = vector_index.status(db,cfg)
+                    for doc_info in result['docs']:
+                        key = doc_info['id']
+                        doc_info['index'] = dict(count=counts.get(key,0),error=errors.get(key,''),model=cfg['model'],
+                                                 dimension=cfg['dimension'])
                     result['serviceBuild']=bool(ontology_service.configured_url())
                     result['modelBuild']=native_build.ready()
                     result['demoFallback']=self.server.jobs.use_demos
@@ -75,9 +91,27 @@ class Handler(BaseHTTPRequestHandler):
                     if not r or r['original'] is None:
                         return self.reply(404,b'Original unavailable','text/plain')
                     return self.reply(200,r['original'],'application/octet-stream',**{'Content-Disposition':"attachment; filename*=UTF-8''"+quote(json.loads(r['data'])['name'])})
-                elif post and path=='/api/upload':
-                    db.execute('INSERT INTO docs VALUES(?,?,?)',(doc['id'],store.dumps(doc),raw))
-                    result={'id':doc['id']}
+                elif not post and path.startswith('/api/document-text/'):
+                    row = db.execute('SELECT data,original FROM docs WHERE id=?',(path.split('/')[-1],)).fetchone()
+                    if not row:
+                        raise ValueError('文件不存在')
+                    source = json.loads(row['data'])
+                    pages = documents.read_pages(source['name'],row['original'],format_triples=False) if row['original'] is not None else []
+                    result = dict(pages=pages)
+                elif post and path in ('/api/upload','/api/reindex'):
+                    if path=='/api/upload':
+                        db.execute('INSERT INTO docs VALUES(?,?,?)',(doc['id'],store.dumps(doc),raw))
+                    if vector_error:
+                        db.execute('INSERT OR REPLACE INTO vector_errors VALUES(?,?)',(doc['id'],vector_error))
+                    else:
+                        vector_index.save(db,doc,cfg,embeddings)
+                    result={'id':doc['id'],'indexed':not vector_error,'error':vector_error}
+                elif post and path=='/api/vector-search':
+                    docs = data['docs']
+                    q = data['question'].strip()
+                    if not isinstance(docs,list) or not q or len(q)>3000:
+                        raise ValueError('请选择文件并输入查询')
+                    result=vector_index.search(db,docs,q,vector_index.config())
                 elif post and path=='/api/service-build':
                     result=ontology_service.submit(db,data)
                 elif post and path=='/api/service-status':
@@ -107,7 +141,7 @@ class Handler(BaseHTTPRequestHandler):
                         if key:
                             db.execute('INSERT INTO requests VALUES(?,?,?)',(key,store.dumps(data),store.dumps(result)))
                 elif post and path=='/api/record':
-                    if data['kind'] not in ('chat','project','agent','membership') or not re.fullmatch(r'[A-Za-z0-9_-]{1,100}',data['id']):
+                    if data['kind'] not in ('chat','project','agent','membership','wiki') or not re.fullmatch(r'[A-Za-z0-9_-]{1,100}',data['id']):
                         raise ValueError('无效记录')
                     result={'rev':store.record(db,data['kind'],data['id'],data['rev'],data['data'])}
                 else:

@@ -2,6 +2,7 @@
 import re
 from collections import Counter, defaultdict, deque, namedtuple
 from math import log
+from . import vector_index
 from .graph_query import grounded_routes
 from .store import published, document
 from .knowknow_engine.fusion import rrf_fuse, dedupe_by_doc
@@ -32,7 +33,8 @@ def terms(text):
     return {t for p in pieces for t in ([p] if p.isascii() or len(p)<2 else [p[i:i+2] for i in range(len(p)-1)])}
 
 
-def search_one(db, owner, question):
+def search_one(db, owner, question, dense=None, weights=None):
+    dense = dense or {}
     info,g = published(db,owner)
     nodes={n['id']:n for n in g['instances']}
     chunks, sources, texts, paths = {}, {}, {}, {}
@@ -56,7 +58,7 @@ def search_one(db, owner, question):
     if not anchors and re.search('异同|比较|对比|共同',question):
         anchors=[n['id'] for n in nodes.values() if n['type']=='scenario']
     subject=re.match(r'^(?:请问)?(.{2,40}?)(?:还?依赖|需要调用|调用|使用|支撑|的前置条件)',question.strip())
-    if subject and not anchors and not any(subject[1] in text for text in texts.values()):
+    if subject and not dense and not anchors and not any(subject[1] in text for text in texts.values()):
         return [],info
     outgoing=defaultdict(list)
     for e in edges:
@@ -89,7 +91,7 @@ def search_one(db, owner, question):
         if re.search('条件|前置|满足',question) and nodes[a]['type']=='rule' and (a in routes or b in routes):
             score+=12
         for k in e.get('chunks',[]):
-            if k in chunks and (k not in paths or score>graph_scores[k]):
+            if score > 0 and k in chunks and (k not in paths or score>graph_scores[k]):
                 graph_scores[k]=score
                 paths[k]=dict(id='path_'+owner+'_'+e['id']+'_'+k,nodes=ns+[b],edges=es+[e['id']],chunks=[k],title=label)
     # Do not use a general installation excerpt as evidence of a price.
@@ -105,31 +107,37 @@ def search_one(db, owner, question):
         specific = {k for k in allowed if any(a in chunks[k].get('ents',[]) or mentions(nodes[a],texts[k]) for a in anchors)}
         if specific:
             allowed = specific
-    def ranked(scores):
-        return [Hit(k,i) for i,k in enumerate(sorted((k for k in allowed if scores.get(k,0)>0),key=scores.get,reverse=True),1)]
-    blend=rrf_fuse({'text':ranked(lexical),'graph':ranked(graph_scores)}, {'text':1,'graph':1})
-    selected=list(dict.fromkeys(row[0] for row in direct))[:12] if direct else dedupe_by_doc(sorted(blend,key=blend.get,reverse=True),sources,4)[:6]
+    def ranked(scores, candidates):
+        ordered = sorted((k for k in candidates if scores.get(k,0)>0), key=lambda k: (-scores[k],k))
+        return [Hit(k,i) for i,k in enumerate(ordered,1)]
+    text_pool = allowed
     if info.get('engine') == 'evidence_first' and not direct:
-        # A document name in the question can anchor unrelated edges. Also rank
-        # original passages and grounded instance properties across the whole ontology.
-        evidence = dict(lexical)
+        # Attribute matches belong to the graph channel; keep lexical scores observable.
+        text_pool = eligible
         concepts = {c['id']: c['name'] for c in g['concepts']}
         for node in nodes.values():
-            kind = concepts.get(node.get('concept'), '')
             for field, refs in node.get('propChunks', {}).items():
                 value = str(node.get('props', {}).get(field, ''))
-                score = relevance(terms(' '.join([kind, node['name'], field, value])))
+                score = relevance(terms(' '.join([concepts.get(node.get('concept'), ''), node['name'], field, value])))
                 for k in refs:
-                    if k in lexical:
-                        evidence[k] = max(evidence[k], lexical[k] + score)
-        passages = sorted((k for k in eligible if evidence[k] > 0), key=evidence.get, reverse=True)[:6]
-        selected = list(dict.fromkeys([*passages, *selected]))
+                    if k in eligible:
+                        graph_scores[k] = max(graph_scores.get(k,0), score)
+    channels = {'text':ranked(lexical,text_pool), 'graph':ranked(graph_scores,text_pool),
+                'dense':ranked(dense,chunks)}
+    blend = rrf_fuse(channels, weights or {})
+    ranks = {name:{h.chunk_id:h.rank for h in hits} for name,hits in channels.items()}
+    ordered = dedupe_by_doc(sorted(blend,key=blend.get,reverse=True),sources,6)
+    forced = list(dict.fromkeys(row[0] for row in direct))[:12]
+    selected = list(dict.fromkeys([*forced,*ordered[:8]]))
     results=[]
     for k in selected:
         c=chunks[k]
         path=paths.get(k)
         results.append(dict(owner=owner,chunk=k,doc=sources[k].doc_id,excerpt=c.get('quote') or c.get('text',''),
-                            path=path,mode=mode if direct else '',labels=[nodes[n]['name'] for n in path['nodes']] if path else [],
+                            retrieval=dict(ranks={name:r[k] for name,r in ranks.items() if k in r},
+                                           cosine=round(dense[k],6) if k in dense else None,
+                                           rrf=round(blend.get(k,0),6)),
+                            path=path,mode=mode if k in forced else '',labels=[nodes[n]['name'] for n in path['nodes']] if path else [],
                             relations=[next(e['label'] for e in edges if e['id']==i) for i in path['edges']] if path else []))
     return results, info
 
@@ -143,9 +151,16 @@ def query(db, body):
     versions={}
     fields=[]
     model_graph=False
+    cfg = vector_index.config()
+    notices = []
     for owner in scopes:
-        hits,info=search_one(db,owner,q)
         _,graph=published(db,owner)
+        try:
+            dense = vector_index.search(db,graph['docs'],q,cfg)
+        except vector_index.VectorError as err:
+            dense = {}
+            notices.append(str(err))
+        hits,info=search_one(db,owner,q,dense,cfg['weights'])
         model_graph |= info.get('engine')=='evidence_first'
         evidence_fields = []
         def add_field(node,kind,key,value,refs):
@@ -215,4 +230,4 @@ def query(db, body):
         if len(groups)==len(scopes):
             shared=set.intersection(*groups)
             summary.append('在命中路径中共同出现的实例有'+'、'.join(sorted(shared))+'。' if shared else '这些本体的命中路径中没有同名实例。')
-    return dict(results=results,versions=versions,fields=fields,summary=' '.join(summary),modelGraph=model_graph)
+    return dict(results=results,versions=versions,fields=fields,summary=' '.join(summary),modelGraph=model_graph,vectorModel=cfg['model'],vectorNotice='；'.join(dict.fromkeys(notices)))

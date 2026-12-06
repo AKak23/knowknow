@@ -101,7 +101,7 @@ function renderProjectLibrary() {
 }
 function enterProject(id) {
   clearFileFilters();
-  library.view='projects';library.project=id;
+  library.view='projects';library.project=id;projectTab='files';wikiSelection='';
   renderFilesPage();
 }
 function addProjectFiles(id) {
@@ -124,6 +124,7 @@ async function attachProjectFiles(id) {
 function renderFilesPage(chunk) {
   const byProject = library.view==='projects';
   if(byProject && !PROJECTS.some(p=>p.id===library.project))return renderProjectLibrary();
+  if(byProject && projectTab!=='files')return projectKnowledge();
   const matchesProject = (d,p) => p==='all' || (p==='none' ? !projectIds(d).length : projectIds(d).includes(p));
   const rows = DOCS.filter(d => matchesProject(d,library.project) && (library.ontology==='all' || (library.ontology==='none' ? !d.onts.length : d.onts.includes(library.ontology))) &&
     (STATE.fileFilter==='all' || STATE.fileFilter===d.status) && d.name.toLowerCase().includes(STATE.fileQuery.trim().toLowerCase()));
@@ -132,7 +133,7 @@ function renderFilesPage(chunk) {
   const projects = [['all','全部项目'],...PROJECTS.map(p=>[p.id,p.name]),['none','未归属项目']];
   $('#pageView').innerHTML=`<div class="fpage library"><section class="flist">${libraryToolbar()}
     ${byProject?`<div class="project-location"><button class="link" data-act="lib-view" data-id="projects">${I('left','s')}项目库</button><h2>${esc(PROJECTS.find(p=>p.id===library.project).name)}</h2><button class="tbtn sm" data-act="project-add" data-id="${esc(library.project)}">${I('plus','s')}添加文件</button></div>`:''}
-    <div class="ftool lib-filters"><div class="search">${I('search','s')}<input id="fq" aria-label="搜索文件" placeholder="搜索文件名" value="${esc(STATE.fileQuery)}"></div>
+    ${byProject?projectTabs():''}<div class="ftool lib-filters"><div class="search">${I('search','s')}<input id="fq" aria-label="搜索文件" placeholder="搜索文件名" value="${esc(STATE.fileQuery)}"></div>
     ${byProject?'':`<select id="lib-project" aria-label="按项目筛选">${options(projects,library.project)}</select>`}
     <select id="lib-ontology" aria-label="按本体筛选">${options([['all','全部本体'],...ONTS.map(o=>[o.id,o.name]),['none','未关联本体']],library.ontology)}</select>
     <select id="lib-status" aria-label="按状态筛选">${options([['all','全部状态'],...Object.entries(libStatus)],STATE.fileFilter)}</select></div>
@@ -183,6 +184,8 @@ function fileDetail(d, focusChunk) {
   const ontName = id => (ONTS.find(o => o.id === id) || {}).name;
   return `<div class="fdh"><span class="kind mono k-${d.kind.toLowerCase()}">${d.kind}</span><h2>${esc(d.name)}</h2></div>
     <p class="ostats mono">${d.pages ? d.pages + ' 页 · ' : ''}${esc(d.size)} · 切分 ${d.chunkCount || 0} 个片段 · 抽取 ${d.entities || 0} 个实体</p>
+    <div class="reader-actions"><button class="tbtn primary sm" data-act="file-read" data-id="${esc(d.id)}">阅读全文</button></div>
+    <section><h4>向量索引</h4><div class="olink">${indexControl(d)}</div></section>
     <section><div class="lib-detail-head"><h4>所属项目</h4><button class="tbtn ghost sm" data-act="lib-assign" data-id="${esc(d.id)}">管理归属</button></div><div class="fonts">${projectTags(d)}</div></section>
     <section><h4>关联本体</h4>${d.onts.length ? d.onts.map(o => `<div class="olink"><span class="ctag t-scenario"><i></i>${esc(ontName(o))}</span><div class="grow"></div><button class="tbtn ghost sm" data-act="unlink" data-id="${d.id}" data-o="${o}">${I('trash', 's')}从本体移除</button></div>`).join('') : ''}<div class="olink"><span class="muted sm">选择目标本体</span><div class="grow"></div><button class="tbtn sm" data-act="link-doc" data-id="${d.id}">${I('plus', 's')}关联本体</button></div></section>
     <section><h4>切分结果 <span class="muted sm">每个片段与抽取出的实体对应</span></h4>

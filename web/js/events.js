@@ -1,4 +1,9 @@
 const ACTIONS = {
+  'file-read': openFullText,
+  'reindex': reindexDoc,
+  'wiki-edit': b=>editWiki(b.dataset.id),
+  'wiki-page': b=>{wikiSelection=b.dataset.id;renderFilesPage();},
+  'project-tab': b=>{projectTab=b.dataset.id;renderFilesPage();},
   'dispatch-note': ()=>prefillUpdate('补充：工单派单粒度为'),
   'lib-view': b=>{clearFileFilters();library.view=b.dataset.id;renderFilesPage();},
   'lib-project': b=>enterProject(b.dataset.id),

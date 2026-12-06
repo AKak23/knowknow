@@ -71,6 +71,7 @@ function loadRecords(rows) {
   for (const r of rows) {
     revisions.set(r.kind + '/' + r.id, r.rev);
     savedRecords.set(r.kind + '/' + r.id, JSON.stringify(r.data));
+    if (r.kind === 'wiki') wikiNotes.set(r.id,r.data);
     if (r.kind === 'project') PROJECTS.push(r.data);
     if (r.kind === 'membership') library.memberships[r.id] = r.data;
     if (r.kind === 'chat') CHATS.unshift({ ...r.data, el: null });
@@ -152,7 +153,9 @@ async function uploadFile(file, projects = []) {
     reader.onerror = () => reject(Error('未能读取文件'));
     reader.readAsDataURL(file);
   });
-  return (await api('upload', { name: file.name, content: payload, projects })).id;
+  const result=await api('upload', { name: file.name, content: payload, projects });
+  if(result.error) toast(esc(file.name+' 已保存。'+result.error));
+  return result.id;
 }
 async function storeUploads(button) {
   button.disabled = true;
@@ -224,6 +227,13 @@ function renderAnswer(t) {
     ['选择本体', versions],
     ['检索原文', '命中 ' + t.A.chunks.length + ' 个片段'],
   ];
+  for (const r of rows.filter(r=>r.retrieval?.ranks?.dense)) {
+    const ranks=r.retrieval.ranks;
+    steps.push(['向量命中 · '+(docById(r.doc)?.name||''), '片段 '+(t.A.chunks.indexOf(r.chunk)+1)+
+      ' · '+t.answer.vectorModel+' · 余弦 '+r.retrieval.cosine.toFixed(3)+' · 向量第 '+ranks.dense+' 名'+
+      (ranks.text?' · 词项第 '+ranks.text+' 名':'')+(ranks.graph?' · 图谱第 '+ranks.graph+' 名':'')]);
+  }
+  if (t.answer.vectorNotice) steps.push(['向量检索',t.answer.vectorNotice]);
   if (t.A.paths.length) steps.push(['匹配图谱关系', t.A.paths.length + ' 条有出处的路径']);
   if (fields.length) steps.push(['读取本体记录', fields.length + ' 项属性或规则']);
   if (claims.length) steps.push(['核对引用', claims.length + ' 条结论附有匹配原文的引文']);
