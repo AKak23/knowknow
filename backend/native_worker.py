@@ -18,8 +18,6 @@ async def build(path, token, folder):
     config=settings()
     with store.connection(path) as db:
         request=json.loads(db.execute('SELECT request FROM model_jobs WHERE token=?',(token,)).fetchone()[0])
-        from .graph_layers import fingerprints, PROFILES
-        profile = PROFILES.get(frozenset(fingerprints(db, request['docs'])))
         docs=[store.document(db,k) for k in request['docs']]
     chunks=[]
     for doc in docs:
@@ -50,7 +48,7 @@ async def build(path, token, folder):
         from ontology_construct.config import project_root
         prompts={p.stem:p.read_text() for p in (project_root()/'prompts/native').glob('*.txt') if not p.name.startswith('.')}
         result=await NativeBuilder(cfg,client=client,on_stage=stage).build(chunks,folder,namespace=token,prompts=prompts,
-                                                                          domain_text='',defer_connectivity=True)
+                                                                          defer_connectivity=True)
     finally:
         await client.aclose()
     ontology = result.ontology.model_dump()
@@ -59,7 +57,7 @@ async def build(path, token, folder):
     full = folder / 'ontology.full.json'
     if full.is_file():
         ontology['tags'] = json.loads(full.read_text(encoding='utf-8'))['tags']
-    graph=project(ontology,result.instances.model_dump(),docs,profile)
+    graph=project(ontology,result.instances.model_dump(),docs)
     if not graph['concepts']:
         raise ValueError('未抽取到有原文依据的本体，请核对材料内容和模型输出')
     from .ontology import ident
@@ -83,6 +81,8 @@ if __name__=='__main__':
             message='模型网关拒绝认证，请检查密钥和模型权限。'
         elif 'quota' in text or '429' in text:
             message='模型网关额度或限流阻止了构建。'
+        elif '实例关系端点与概念关系不一致' in text:
+            message='构建引擎输出的实例关系类型与概念关系不一致，未发布此次结果。'
         elif '原文依据' in str(exc):
             message='模型没有返回可追溯到所选文档的本体。'
         write_state(path,token,status='FAILED',stage='构建失败',error=message)

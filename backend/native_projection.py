@@ -1,115 +1,130 @@
-"""Project native object/instance IDs into the canvas while retaining original chunk references."""
-import hashlib
+"""Render the upstream ID-based ontology without reclassifying its domain facts."""
+from collections import Counter, defaultdict
+from hashlib import sha256
 import json
-import re
+from math import ceil, sqrt
 
 
-def ground_tank_readings(graph, docs):
-    """Keep EC observations separate when the model attaches both dates to one tank."""
-    readings = {}
-    for d in docs:
-        for c in d['chunks']:
-            for sentence in re.split(r'[。；\n]', c['text']):
-                if 'TANK-01' not in sentence:
-                    continue
-                match = re.search(r'EC\s*值(?:为|于\s*([0-9:：]+)\s*回落到)\s*([0-9.]+)\s*mS/cm',sentence)
-                if match:
-                    field = '二期记录 EC值' if match[1] else '一期记录 EC值'
-                    readings.setdefault((field,float(match[2])),[]).append(c['id'])
-    types = {c['id']: c for c in graph['concepts']}
-    for n in graph['instances']:
-        if n['name'] not in ('TANK-01','营养液罐TANK-01'): continue
-        for k,v in list(n['props'].items()):
-            if not re.match(r'^EC\s*值',k,re.I): continue
-            try:
-                numeric=float(v)
-            except (TypeError,ValueError):
-                continue
-            candidates=[(field,refs) for (field,value),refs in readings.items()
-                        if numeric==value and set(refs).intersection(n.get('chunks',[]))]
-            if len(candidates)!=1: continue
-            field,refs=candidates[0]
-            del n['props'][k]
-            n['propChunks'].pop(k,None)
-            n['props'][field]=v
-            n['propChunks'][field]=list(dict.fromkeys(refs))
-            attrs=types[n['concept']]['attrs']
-            if field not in attrs: attrs.append(field)
+def layout(items):
+    columns = max(3, ceil(sqrt(len(items) * 1.8)))
+    rows = max(1, ceil(len(items) / columns))
+    for index, item in enumerate(items):
+        item.update(u=(index % columns + .5) / columns, v=(index // columns + .5) / rows)
 
 
-def project(ontology, instances, docs, profile=None):
-    valid={c['id'] for d in docs for c in d['chunks']}
-    salt=str(ontology['ontologyId'])
-    graph=dict(concepts=[],instances=[],schema=[],edges=[],docs=[d['id'] for d in docs],pnodes=[],pedges=[])
-    def uid(prefix, value):
-        return prefix+'_'+hashlib.sha256((salt+':'+str(value)).encode()).hexdigest()[:24]
-    def refs(item):
-        return list(dict.fromkeys(k for k in item.get('sourceChunks',[]) if k in valid))
-    def position(items):
-        i=len(items)
-        return dict(u=.08+.21*(i%5),v=.12+.25*(i//5))
+def project(ontology, instances, docs):
+    valid = {c['id'] for d in docs for c in d['chunks']}
+    graph = dict(concepts=[], instances=[], schema=[], edges=[], docs=[d['id'] for d in docs],
+                 pnodes=[], pedges=[], nativeLayout=True)
 
-    objects={}
-    attributes={}
+    def uid(kind, native_id):
+        value = f"{ontology['ontologyId']}:{native_id}"
+        return kind + '_' + sha256(value.encode()).hexdigest()[:24]
+
+    def refs(record):
+        return list(dict.fromkeys(k for k in record.get('sourceChunks', []) if k in valid))
+
+    def concept(key, name, description, kind, attrs, evidence):
+        graph['concepts'].append(dict(id=key, name=name, type=kind, attrs=attrs, chunks=evidence,
+                                      **{'def': description}))
+
+    attributes = {}
     for obj in ontology['objects']:
         if not refs(obj):
             continue
-        attrs=obj['unstructuredAttributes']
-        oid=obj['objectId']
-        objects[oid]=uid('type',oid)
-        attributes[oid]={a['attributeId']:a['attributeName'] for a in attrs}
-        graph['concepts'].append(dict(id=objects[oid],name=obj['objectName'],type='data',attrs=list(attributes[oid].values()),
-                                      chunks=refs(obj),**{'def':obj['objectDesc']},**position(graph['concepts'])))
-    links={}
+        attrs = obj['unstructuredAttributes']
+        counts = Counter(a['attributeName'] for a in attrs)
+        # The UI uses attribute labels as keys. Distinguish namesakes by native ID.
+        labels = {a['attributeId']: (a['attributeName'] if counts[a['attributeName']] == 1
+                                    else f"{a['attributeName']} [{a['attributeId']}]") for a in attrs}
+        oid = obj['objectId']
+        attributes[oid] = labels
+        concept(uid('type', oid), obj['objectName'], obj['objectDesc'], 'data', list(labels.values()), refs(obj))
+
+    links = {}
     for link in ontology['links']:
-        if link['sourceId'] in objects and link['targetId'] in objects:
-            sid=uid('schema',link['linkId'])
-            links[link['linkId']]=(sid,link['linkInfo'])
-            graph['schema'].append(dict(id=sid,label=link['linkInfo'],source=objects[link['sourceId']],target=objects[link['targetId']],chunks=refs(link)))
-    node_ids={}
-    for n in instances['instances']:
-        oid=n['objectId']
-        if oid not in objects or n.get('generated') or not refs(n):
+        if link['sourceId'] not in attributes or link['targetId'] not in attributes:
             continue
-        nid=uid('inst',n['instanceId'])
-        node_ids[n['instanceId']]=nid
-        props, citations={},{}
-        for a in n['attributeValues']:
-            name=attributes[oid].get(a['attributeId'])
-            if name and refs(a):
-                props[name]=a['value']
-                citations[name]=refs(a)
-        graph['instances'].append(dict(id=nid,name=n['instanceName'],type='data',concept=objects[oid],props=props,
-                                       propChunks=citations,chunks=refs(n),**position(graph['instances'])))
+        links[link['linkId']] = link
+        graph['schema'].append(dict(id=uid('schema',link['linkId']), label=link['linkInfo'],
+                                    source=uid('type',link['sourceId']), target=uid('type',link['targetId']),
+                                    chunks=refs(link)))
+
+    membership = {}
+    for item in instances['instances']:
+        oid = item['objectId']
+        if oid not in attributes or item.get('generated') or not refs(item):
+            continue
+        membership[item['instanceId']] = oid
+        observations = defaultdict(list)
+        for attr in item['attributeValues']:
+            name = attributes[oid].get(attr['attributeId'])
+            if name and refs(attr):
+                observations[name].append((attr['value'], refs(attr)))
+        props, prop_chunks = {}, {}
+        for name, values in observations.items():
+            for i, (value, evidence) in enumerate(values, 1):
+                label = name if len(values) == 1 else f'{name}（记录 {i}）'
+                while label in props or (label != name and label in attributes[oid].values()):
+                    label += '·'
+                props[label], prop_chunks[label] = value, evidence
+        graph['instances'].append(dict(id=uid('inst',item['instanceId']), name=item['instanceName'],
+                                       type='data', concept=uid('type',oid), props=props,
+                                       propChunks=prop_chunks, chunks=refs(item)))
+
     for edge in instances['relations']:
-        link=links.get(edge['linkId'])
-        a,b=node_ids.get(edge['sourceInstanceId']),node_ids.get(edge['targetInstanceId'])
-        if link and a and b and refs(edge) and not edge.get('generated'):
-            graph['edges'].append(dict(id=uid('edge',edge['relationId']),schema=link[0],label=link[1],source=a,target=b,chunks=refs(edge)))
-    for raw in ontology.get('tags',[]):
-        if refs(raw):
-            rule_id = uid('rule', raw['tagId'])
-            graph['concepts'].append(dict(id=rule_id, name=raw['tagName'], type='rule',
-                                         attrs=[], chunks=refs(raw), **{'def': raw['tagDesc']}, **position(graph['concepts'])))
-            for oid in raw.get('scopeObjectIds', []):
-                if oid in objects:
-                    graph['schema'].append(dict(id=uid('scope', f"{oid}:{raw['tagId']}"), label='适用规则',
-                                                source=objects[oid], target=rule_id, chunks=refs(raw)))
-    for raw in ontology.get('actions',[]):
-        detail=json.loads(raw['infoDetail'])
-        if refs(detail):
-            graph['concepts'].append(dict(id=uid('action',raw['actionId']),name=raw['actionName'],type='action',attrs=[],chunks=refs(detail),
-                                          **{'def':raw['actionDesc']},**position(graph['concepts'])))
-    if profile == 'farm':
-        ground_tank_readings(graph,docs)
-    if profile == 'warehouse':
-        for n in graph['instances']:
-            if n['name'] == 'JW-000':
-                refs_zero = [c['id'] for d in docs for c in d['chunks'] if '批次 JW-000 本次盘点库存为零' in c['text']]
-                if refs_zero:
-                    n['props']['盘点库存'] = 0
-                    n['propChunks']['盘点库存'] = refs_zero
-    from .graph_layers import organize
-    rule_actions = [(uid('rule', r['tagId']), uid('action', a)) for r in ontology.get('tags', [])
-                    for a in r.get('actionIds', [])]
-    return organize(graph, profile, rule_actions)
+        a, b = edge['sourceInstanceId'], edge['targetInstanceId']
+        link = links.get(edge['linkId'])
+        if not link or a not in membership or b not in membership or edge.get('generated') or not refs(edge):
+            continue
+        if (membership[a], membership[b]) != (link['sourceId'], link['targetId']):
+            raise ValueError('上游实例关系端点与概念关系不一致，请核查构建结果')
+        graph['edges'].append(dict(id=uid('edge',edge['relationId']), schema=uid('schema',edge['linkId']),
+                                   label=link['linkInfo'], source=uid('inst',a), target=uid('inst',b),
+                                   chunks=refs(edge)))
+
+    # Rules and actions are first-class upstream records. Their canvas categories
+    # are presentation types, each kept separate from all upstream object types.
+    rules = [(r, refs(r)) for r in ontology.get('tags', []) if refs(r)]
+    actions = []
+    for action in ontology.get('actions', []):
+        evidence = refs(json.loads(action['infoDetail']))
+        if evidence:
+            actions.append((action, evidence))
+
+    def definition(kind, key, name, description, evidence, scopes):
+        graph['instances'].append(dict(id=uid(kind,key), name=name, type=kind,
+                                       concept=uid('category',kind), props={'说明':description},
+                                       propChunks={'说明':evidence}, chunks=evidence, scopeConcepts=scopes))
+
+    scope_evidence = defaultdict(list)
+    action_ids = {a['actionId'] for a, _ in actions}
+    action_evidence = []
+    for kind, name, records in [('rule','业务规则',rules), ('action','行动定义',actions)]:
+        if records:
+            evidence = list(dict.fromkeys(k for _, chunks in records for k in chunks))
+            concept(uid('category',kind), name, '原文中的' + name, kind, ['说明'], evidence)
+    for action, evidence in actions:
+        definition('action', action['actionId'], action['actionName'], action['actionDesc'], evidence, [])
+    for rule, evidence in rules:
+        scopes = [oid for oid in rule.get('scopeObjectIds', []) if oid in attributes]
+        definition('rule', rule['tagId'], rule['tagName'], rule['tagDesc'], evidence,
+                   [uid('type',oid) for oid in scopes])
+        for oid in scopes:
+            scope_evidence[oid].extend(evidence)
+        for aid in rule.get('actionIds', []):
+            if aid in action_ids:
+                action_evidence.extend(evidence)
+                graph['edges'].append(dict(id=uid('requires',f"{rule['tagId']}:{aid}"),
+                                           schema=uid('definition_link','requires'), label='要求行动',
+                                           source=uid('rule',rule['tagId']), target=uid('action',aid), chunks=evidence))
+    for oid, evidence in scope_evidence.items():
+        graph['schema'].append(dict(id=uid('scope',oid), source=uid('type',oid), target=uid('category','rule'),
+                                    label='适用规则', chunks=list(dict.fromkeys(evidence))))
+    if action_evidence:
+        graph['schema'].append(dict(id=uid('definition_link','requires'), source=uid('category','rule'),
+                                    target=uid('category','action'), label='要求行动',
+                                    chunks=list(dict.fromkeys(action_evidence))))
+    layout(graph['concepts'])
+    layout(graph['instances'])
+    return graph

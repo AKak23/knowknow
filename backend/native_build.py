@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -76,6 +77,9 @@ def job_status(path, token):
 
 def write_state(path, token, **state):
     with store.connection(path,True) as db:
+        if state['status'] == 'RUNNING':
+            row = db.execute('SELECT state FROM model_jobs WHERE token=?', (token,)).fetchone()
+            state['started'] = json.loads(row[0]).get('started', time.time())
         db.execute('UPDATE model_jobs SET state=? WHERE token=?',(store.dumps(state),token))
 
 
@@ -127,6 +131,13 @@ class Jobs:
                 if token not in self.active:
                     self.active.add(token)
                     self.pool.submit(self.run,token)
+            if self.use_demos and state.get('started', time.time()) <= time.time() - 150:
+                from .demo_support import build_backup
+                with store.connection(self.path) as db:
+                    request = json.loads(db.execute('SELECT request FROM model_jobs WHERE token=?', (token,)).fetchone()[0])
+                    backup = build_backup(db, request['docs'])
+                    if backup:
+                        return dict(backup, background=True)
         return state
 
     def run(self,token):
@@ -142,17 +153,10 @@ class Jobs:
                     return
                 if job_status(self.path,token)['status'] not in ('QUEUED','RUNNING'):
                     return
-                timeout = 3600
-                if self.use_demos:
-                    from .demo_support import build_backup
-                    with store.connection(self.path) as db:
-                        request=json.loads(db.execute('SELECT request FROM model_jobs WHERE token=?',(token,)).fetchone()[0])
-                        if build_backup(db,request['docs']):
-                            timeout = 150
                 python,env=runtime(settings())
                 write_state(self.path,token,status='RUNNING',stage='启动自动构建引擎')
                 result=subprocess.run([python,'-m','backend.native_worker',str(self.path.resolve()),token,str(folder.resolve())],
-                                      cwd=store.ROOT,env=env,pass_fds=(lock.fileno(),),stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=timeout)
+                                      cwd=store.ROOT,env=env,pass_fds=(lock.fileno(),),stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=3600)
                 if result.returncode:
                     raise ValueError('构建进程异常退出，请检查 Python 运行环境')
         except (OSError,ValueError,subprocess.SubprocessError) as exc:

@@ -5,9 +5,19 @@ import re
 import shutil
 import tempfile
 from functools import lru_cache
+from hashlib import sha256
 
 from . import store
-from .graph_layers import fingerprints
+
+
+def fingerprints(db, ids):
+    result = []
+    for key in ids:
+        row = db.execute('SELECT original FROM docs WHERE id=?', (key,)).fetchone()
+        if not row or row[0] is None:
+            return []
+        result.append(sha256(row[0]).hexdigest())
+    return sorted(result)
 
 
 @lru_cache(maxsize=1)
@@ -102,7 +112,6 @@ def answer_backup(db, question, result):
 
 
 def remap_claims(db, graph, result, cached):
-    from hashlib import sha256
     sources = {}
     for _, doc_json, original in snapshot()[1]:
         doc = json.loads(doc_json)

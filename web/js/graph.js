@@ -28,7 +28,7 @@ const GEOM = { persp: { W: 740, D: 270, S: 196, gap: 112 }, flat: { W: 820, D: 3
 let GEO = { ...GEOM.persp };
 function geometryFor(mode, dataset = DATASETS[CUR_DS]) {
   const base = GEOM[mode];
-  if (!dataset?.concepts.some(c => c.id.startsWith('k_'))) return {...base};
+  if (!dataset?.nativeLayout && !dataset?.concepts.some(c => c.id.startsWith('k_'))) return {...base};
   const count = Math.max(dataset.instances.length, dataset.concepts.length);
   const columns = Math.max(3, Math.ceil(Math.sqrt(count * 1.8)));
   return {...base, W: Math.max(base.W, columns * 190), D: Math.max(base.D, Math.ceil(count / columns) * 75)};

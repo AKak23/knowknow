@@ -54,6 +54,7 @@ function scopeKey(ids) {
     const combined = { concepts: [], schema: [], instances: [], edges: [], pnodes: [], pedges: [] };
     ids.forEach((owner, i) => {
       const d = DATASETS[owner], prefix = i ? owner + '_' : '';
+      if (d.nativeLayout) combined.nativeLayout = true;
       for (const n of d.concepts) combined.concepts.push({ ...n, owner, id: prefix + n.id });
       for (const e of d.schema) combined.schema.push({ ...e, owner, id: prefix + e.id, source: prefix + e.source, target: prefix + e.target });
       for (const k of ['instances', 'pnodes']) for (const n of d[k]) combined[k].push({ ...n, owner, scopeConcepts: n.scopeConcepts?.map(k=>prefix+k), concept: prefix + (n.concept || TYPES[n.type].concept) });

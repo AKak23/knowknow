@@ -79,7 +79,7 @@ async function watchBuild(t) {
         bodyOf(t).textContent='自动构建 · '+state.stage;
         if(state.status==='COMPLETED'){
           const o=state.ontology;
-          t.done={owner:o.id,title:o.name+' v'+o.version+(state.reused?' · 已使用相同材料的已核验版本 · ':' 已发布 · ')+state.chunks+' 个原文片段、'+o.concepts+' 个概念、'+o.instances+' 个实例、'+o.relations+' 条关系'};
+          t.done={owner:o.id,title:o.name+' v'+o.version+(state.reused?' · 已使用相同材料的已核验版本 · ':' 已发布 · ')+state.chunks+' 个原文片段、'+o.concepts+' 个概念、'+o.instances+' 个实例、'+o.relations+' 条关系'+(state.background?'。本次新建仍在后台运行，完成后可在本体管理查看。':'')};
           delete t.serviceRequest; delete t.build;
           await storeChat(chatOf(t.id)); await refresh(); renderTurn(t); calculateRuns(); renderSide(); return;
         }

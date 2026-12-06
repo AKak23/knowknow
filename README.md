@@ -27,6 +27,10 @@ python3 run.py --open
 
 本机已经验证可用的引擎解释器为 `~/miniconda3/bin/python3`，`python` 和 `engine_dir` 通常可留空。换机器需准备 Python 3.12+、KnowKnow 非结构化构建源码和其依赖，可在对应解释器中执行 `python -m pip install /path/to/ontology_ai/app/unstructured/backend`，并将 `python` 填为该解释器的绝对路径，`engine_dir` 填为含 `src/` 和 `prompts/` 的 backend 目录。本机工作台直接调用已有引擎，无需单独启动 ontology_ai HTTP 服务。新检出项目时先复制 `config/model.example.json` 为 `config/model.local.json`。私有配置不纳入 Git，浏览器只接收是否已配置的标志；填写密钥和地址后，所选材料会发送到该网关。
 
+模型自动构建统一使用原项目 NativeBuilder 的通用配置。工作台按引擎返回的对象、实例和关系 ID 映射两层图谱，保留关系方向及属性值对应的原文片段。同名对象可以分别存在。概念划分与业务关系的准确性取决于原文和引擎抽取结果。
+
+已核验演示版本可用于同页回放。材料内容匹配只用于确认回放资格。模型构建在所有领域使用相同的执行时限；相同演示材料运行超过 150 秒时，页面可先展示已核验版本，当前构建继续运行。
+
 ## 使用本地规则构建
 
 1. 在「文件库」上传 UTF-8 文本，例如保存下面两行到一个 TXT 文件。文件详情可以核对切分结果和下载原件。

@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from uuid import uuid4
 
-from backend import demo_support, store
+from backend import demo_support, native_build, store
 
 
 class DemoModelsTest(unittest.TestCase):
@@ -40,6 +40,24 @@ class DemoModelsTest(unittest.TestCase):
                     self.assertFalse(any('预警批次' in n['name'] for n in g['concepts']))
                     self.assertNotIn('工作台', [n['name'] for n in nodes.values()])
                     self.assertEqual(next(n for n in nodes.values() if n['name']=='JW-000')['props']['盘点库存'], 0)
+
+    def test_long_running_build_can_show_snapshot_and_still_publish_its_own_result(self):
+        owner = next(iter(self.owners.values()))
+        with store.connection(self.path, True) as db:
+            _, graph = store.published(db, owner)
+            db.execute('INSERT INTO model_jobs VALUES(?,?,?)',
+                       ('slow', store.dumps(dict(docs=graph['docs'])),
+                        store.dumps(dict(status='RUNNING', started=1))))
+        jobs = native_build.Jobs(self.path, use_demos=True)
+        self.addCleanup(jobs.pool.shutdown)
+        jobs.active.add('slow')
+        native_build.write_state(self.path, 'slow', status='RUNNING', stage='核对证据')
+        preview = jobs.status('slow')
+        self.assertTrue(preview['background'] and preview['reused'])
+        self.assertEqual(preview['ontology']['id'], owner)
+        self.assertEqual(native_build.job_status(self.path, 'slow')['status'], 'RUNNING')
+        native_build.write_state(self.path, 'slow', status='COMPLETED', ontology={'id': 'fresh'})
+        self.assertEqual(jobs.status('slow')['ontology']['id'], 'fresh')
 
     def test_fallback_checks_scope_version_bytes_and_remaps_fresh_chunk_ids(self):
         owner = self.owners['医药演示 · 江湾仓批次效期与处置']
