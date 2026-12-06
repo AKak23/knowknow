@@ -10,6 +10,23 @@ Hit = namedtuple('Hit','chunk_id rank')
 Source = namedtuple('Source','doc_id')
 STOP = re.compile(r'请问|哪些|什么|怎么|如何|是否|需要|可以|它们|这个|这些|本体|一下|相关|以及|有关|分别|经过|告诉我')
 FEES = re.compile('收费|费用|多少钱|资费|价格')
+# Device and batch IDs often appear inside a longer Chinese display name.
+ENTITY_CODE = re.compile(r'(?<![a-z0-9_-])[a-z][a-z0-9]*(?:-[a-z0-9]+)+(?![a-z0-9_-])', re.I)
+
+def mentions(node, text):
+    codes = None
+    for label in (node['name'], *node.get('aliases', [])):
+        if not label:
+            continue
+        if not ENTITY_CODE.search(label) and label.casefold() in text.casefold():
+            return True
+        if codes is None:
+            codes = set(ENTITY_CODE.findall(text.casefold()))
+        if codes.intersection(ENTITY_CODE.findall(label.casefold())):
+            return True
+    return False
+
+
 def terms(text):
     pieces = re.findall(r'[a-z0-9_]+|[\u3400-\u9fff]+', STOP.sub(' ',text.lower()))
     return {t for p in pieces for t in ([p] if p.isascii() or len(p)<2 else [p[i:i+2] for i in range(len(p)-1)])}
@@ -35,7 +52,7 @@ def search_one(db, owner, question):
         return sum(1+log((len(words)+1)/(df[t]+1)) for t in ws & q)
     lexical={k:relevance(ws) for k,ws in words.items()}
     edges=g['edges']
-    anchors=[n['id'] for n in nodes.values() if any(name.lower() in question.lower() for name in [n['name'],*n.get('aliases',[])])]
+    anchors=[n['id'] for n in nodes.values() if mentions(n,question)]
     if not anchors and re.search('异同|比较|对比|共同',question):
         anchors=[n['id'] for n in nodes.values() if n['type']=='scenario']
     subject=re.match(r'^(?:请问)?(.{2,40}?)(?:还?依赖|需要调用|调用|使用|支撑|的前置条件)',question.strip())
@@ -85,7 +102,7 @@ def search_one(db, owner, question):
         for k,ns,es,title in reversed(direct):
             paths[k] = dict(id='path_'+owner+'_'+'_'.join(es)+'_'+k,nodes=ns,edges=es,chunks=[k],title=title)
     elif anchors:
-        specific = {k for k in allowed if any(a in chunks[k].get('ents',[]) or nodes[a]['name'] in texts[k] for a in anchors)}
+        specific = {k for k in allowed if any(a in chunks[k].get('ents',[]) or mentions(nodes[a],texts[k]) for a in anchors)}
         if specific:
             allowed = specific
     def ranked(scores):
@@ -137,7 +154,7 @@ def query(db, body):
             if refs:
                 evidence_fields.append((item,refs))
         for n in graph['instances']:
-            if n['name'] not in q and not any(a in q for a in n.get('aliases',[])):
+            if not mentions(n,q):
                 continue
             for key,value in n.get('props',{}).items():
                 if key in q or '属性' in q:

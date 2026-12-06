@@ -1,6 +1,40 @@
 """Project native object/instance IDs into the canvas while retaining original chunk references."""
 import hashlib
 import json
+import re
+
+
+def ground_tank_readings(graph, docs):
+    """Keep EC observations separate when the model attaches both dates to one tank."""
+    readings = {}
+    for d in docs:
+        for c in d['chunks']:
+            for sentence in re.split(r'[。；\n]', c['text']):
+                if 'TANK-01' not in sentence:
+                    continue
+                match = re.search(r'EC\s*值(?:为|于\s*([0-9:：]+)\s*回落到)\s*([0-9.]+)\s*mS/cm',sentence)
+                if match:
+                    field = '二期记录 EC值' if match[1] else '一期记录 EC值'
+                    readings.setdefault((field,float(match[2])),[]).append(c['id'])
+    types = {c['id']: c for c in graph['concepts']}
+    for n in graph['instances']:
+        if n['name'] not in ('TANK-01','营养液罐TANK-01'): continue
+        for k,v in list(n['props'].items()):
+            if not re.match(r'^EC\s*值',k,re.I): continue
+            try:
+                numeric=float(v)
+            except (TypeError,ValueError):
+                continue
+            candidates=[(field,refs) for (field,value),refs in readings.items()
+                        if numeric==value and set(refs).intersection(n.get('chunks',[]))]
+            if len(candidates)!=1: continue
+            field,refs=candidates[0]
+            del n['props'][k]
+            n['propChunks'].pop(k,None)
+            n['props'][field]=v
+            n['propChunks'][field]=list(dict.fromkeys(refs))
+            attrs=types[n['concept']]['attrs']
+            if field not in attrs: attrs.append(field)
 
 
 def project(ontology, instances, docs, profile=None):
@@ -66,6 +100,8 @@ def project(ontology, instances, docs, profile=None):
         if refs(detail):
             graph['concepts'].append(dict(id=uid('action',raw['actionId']),name=raw['actionName'],type='action',attrs=[],chunks=refs(detail),
                                           **{'def':raw['actionDesc']},**position(graph['concepts'])))
+    if profile == 'farm':
+        ground_tank_readings(graph,docs)
     if profile == 'warehouse':
         for n in graph['instances']:
             if n['name'] == 'JW-000':

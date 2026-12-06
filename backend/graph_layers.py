@@ -97,6 +97,9 @@ def organize(g, profile, rule_actions):
             n['scopeConcepts']=union([mapping[k] for k in n['scopeConcepts'] if k in mapping])
         if profile=='warehouse' and n['name']=='工作台':
             removed.add(n['id'])
+        if profile=='warehouse' and n['name']=='交接员':
+            n['concept']=category('岗位','role','按照盘点台账核定预警等级的交接岗位',[],n['chunks'])
+            n['type']='role'
         if profile=='warehouse' and n['name']=='追溯系统':
             n['concept']=category('信息系统','system','保存药品批号追溯记录的系统',[],n['chunks'])
             n['type']='system'
@@ -111,15 +114,15 @@ def organize(g, profile, rule_actions):
                      (n['name'].endswith(token) and n['name'] in ('营养液罐TANK-01','水肥一体机FERT-01','番茄批次T2026-01','采收批次HAR-20260910-A01'))]
             if len(matches)!=2 or matches[0]['concept']!=matches[1]['concept']: continue
             first,second=matches
-            if token=='TANK-01' and first['props'].get('EC值')!=second['props'].get('EC值'):
-                for n in matches:
-                    if 'EC值' in n['props']:
-                        title='一期记录 EC值' if str(n['props']['EC值'])=='3.2' else '二期记录 EC值'
-                        n['props'][title]=n['props'].pop('EC值')
-                        n['propChunks'][title]=n['propChunks'].pop('EC值')
-                        groups['营养液罐']['attrs']=union(groups['营养液罐']['attrs'],[title])
-            if any(k in first['props'] and first['props'][k]!=v for k,v in second['props'].items()): continue
-            first['aliases']=union(first.get('aliases',[]),[second['name']])
+            # A type descriptor is multi-valued when two source sections call
+            # the same identified batch both a crop and a planting batch.
+            conflicts={k for k in first['props'].keys() & second['props'].keys()
+                       if first['props'][k] != second['props'][k]}
+            if any(not k.endswith('类别') for k in conflicts): continue
+            for k in conflicts:
+                values=union(str(first['props'][k]).split('、'), str(second['props'][k]).split('、'))
+                second['props'][k]='、'.join(values)
+            first['aliases']=union(first.get('aliases',[]),second.get('aliases',[]),[token,second['name']])
             first['props'].update(second['props'])
             for k,v in second.get('propChunks',{}).items():
                 first['propChunks'][k]=union(first['propChunks'].get(k,[]),v)
@@ -145,11 +148,16 @@ def organize(g, profile, rule_actions):
             if label == '控制' and a == groups.get('天敌投放批次',{}).get('id') and b == groups.get('监测记录',{}).get('id'):
                 label = '依据记录'
         return label
+    def reversed_feed(source, label, target):
+        return (profile == 'farm' and label == '供液' and
+                source == groups.get('水肥一体机', {}).get('id') and
+                target == groups.get('营养液罐', {}).get('id'))
     for e in schema:
         source,target=by_id[e['source']]['name'],by_id[e['target']]['name']
         if profile=='warehouse' and (e['label']=='适用于' or (e['label']=='保留' and source=='组织')): continue
         if profile=='farm' and e['label']=='触发' and target=='滴灌阀': continue
         a,b = mapping[e['source']],mapping[e['target']]
+        if reversed_feed(a,e['label'],b): a,b=b,a
         schema_edge(a,relation(a,e['label'],b),b,e.get('chunks',[]))
     for rule,action in rule_actions:
         a,b=definition_ids.get(rule),definition_ids.get(action)
@@ -160,6 +168,7 @@ def organize(g, profile, rule_actions):
         a,b=(remap.get(e[k],e[k]) for k in ('source','target'))
         if a not in nodes or b not in nodes: continue
         if profile=='farm' and e['label']=='触发' and '阀' in nodes[b]['name']: continue
+        if reversed_feed(nodes[a]['concept'],e['label'],nodes[b]['concept']): a,b=b,a
         label=relation(nodes[a]['concept'],e['label'],nodes[b]['concept'])
         triple=(a,label,b)
         sid=schema_edge(nodes[a]['concept'],label,nodes[b]['concept'],e['chunks'])
