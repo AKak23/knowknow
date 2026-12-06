@@ -146,6 +146,11 @@ def query(db, body):
             concepts = {c['id']: c for c in graph['concepts']}
             scoped_rules = {e['target'] for e in graph['schema'] if e['label'] == '适用规则'
                             and terms(concepts[e['source']]['name']) & terms(q)}
+            for rule in graph['instances']:
+                if rule['type'] == 'rule' and '说明' in rule.get('props', {}):
+                    matches = any(terms(concepts[k]['name']) & terms(q) for k in rule.get('scopeConcepts', []) if k in concepts)
+                    if matches or rule['name'] in q:
+                        add_field(rule, 'instance', '规则说明', rule['props']['说明'], rule.get('chunks', []))
             for rule in graph['concepts']:
                 if rule['type'] == 'rule' and (rule['id'] in scoped_rules or rule['name'] in q):
                     add_field(rule, 'concept', '规则说明', rule['def'], rule.get('chunks', []))

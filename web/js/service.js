@@ -98,10 +98,13 @@ function calculateRuns() {
       });
     }
 }
+let demoQuestions = {};
 async function refresh(initial = false) {
   const data = await api('catalog');
   serviceBuild = data.serviceBuild;
   modelBuild = data.modelBuild;
+  demoQuestions = Object.fromEntries(Object.entries(data.demoQuestions || {}).map(([owner, rows]) =>
+    [owner, rows.map(q => ({q, tag: '已核验 · 可查原文'}))]));
   const active = CUR_DS || 'o1';
   ONTS.splice(0, ONTS.length, ...data.ontologies);
   DOCS.splice(0, DOCS.length, ...data.docs);
@@ -286,7 +289,7 @@ function renderAnswer(t) {
         rule &&
         [...nodes.values()].find(
           (n) =>
-            n.kind === 'concept' &&
+            n.kind === (rule.kind === 'instance' ? 'ent' : 'concept') &&
             (n.owner || t.ds) === rule.owner &&
             (n.id === rule.node || n.id === rule.owner + '_' + rule.node)
         );

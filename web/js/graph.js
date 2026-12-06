@@ -26,6 +26,13 @@ function withDS(id, fn) {
 
 const GEOM = { persp: { W: 740, D: 270, S: 196, gap: 112 }, flat: { W: 820, D: 300, S: 0, gap: 64 } };
 let GEO = { ...GEOM.persp };
+function geometryFor(mode, dataset = DATASETS[CUR_DS]) {
+  const base = GEOM[mode];
+  if (!dataset?.concepts.some(c => c.id.startsWith('k_'))) return {...base};
+  const count = Math.max(dataset.instances.length, dataset.concepts.length);
+  const columns = Math.max(3, Math.ceil(Math.sqrt(count * 1.8)));
+  return {...base, W: Math.max(base.W, columns * 190), D: Math.max(base.D, Math.ceil(count / columns) * 75)};
+}
 let graph = null, planeLayer = null;
 const GRAPHS = [];
 
@@ -497,7 +504,7 @@ function setMode(mode, keepSolo = false) {
   applyLayers(); renderLayers();
   $$('[data-act="mode"]').forEach(b => b.setAttribute('aria-pressed', b.dataset.m === mode));
   STATE.mode = mode;
-  const from = { ...GEO }, to = GEOM[mode], R = isReduced(), dur = R ? 0 : 620, t0 = performance.now();
+  const from = { ...GEO }, to = geometryFor(mode), R = isReduced(), dur = R ? 0 : 620, t0 = performance.now();
   const step = now => {
     const p = dur ? Math.min(1, (now - t0) / dur) : 1, e = p < .5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
     for (const k in GEO) GEO[k] = from[k] + (to[k] - from[k]) * e;
@@ -542,7 +549,7 @@ function switchDS(id) {
   STATE.sel = null; STATE.selPath = null; STATE.selChunk = null;
   clearTimeout(clickTimer);
   cancelAnimationFrame(layoutFrame); cancelAnimationFrame(camRaf);
-  hiddenOwners.clear(); soloPlane = null; STATE.mode = 'persp'; GEO = { ...GEOM.persp };
+  hiddenOwners.clear(); soloPlane = null; STATE.mode = 'persp'; GEO = geometryFor('persp', DATASETS[id]);
   $$('[data-act="mode"]').forEach(b => b.setAttribute('aria-pressed', b.dataset.m === STATE.mode));
   useDS(id);
   if (!graph) return true;

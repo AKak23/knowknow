@@ -80,7 +80,8 @@ def write_state(path, token, **state):
 
 
 class Jobs:
-    def __init__(self, path):
+    def __init__(self, path, use_demos=False):
+        self.use_demos = use_demos
         self.path = path
         self.pool = ThreadPoolExecutor(max_workers=1)
         self.active = set()
@@ -100,15 +101,27 @@ class Jobs:
             if existing and existing[0]!=request:
                 raise store.Conflict('任务对应的材料已发生变化')
             if not existing:
+                state = dict(status='QUEUED',stage='等待构建')
                 if not ready():
-                    raise ValueError('请先填写 config/model.local.json 的模型网关地址和名称')
+                    from .demo_support import build_backup
+                    state = build_backup(db,docs) if self.use_demos else None
+                    if not state:
+                        raise ValueError('请先配置模型。当前材料没有匹配到已核验版本。')
                 for key in docs:
                     store.document(db,key)
-                db.execute('INSERT INTO model_jobs VALUES(?,?,?)',(token,request,store.dumps(dict(status='QUEUED',stage='等待构建'))))
+                db.execute('INSERT INTO model_jobs VALUES(?,?,?)',(token,request,store.dumps(state)))
         return self.status(token)
 
     def status(self,token):
         state=job_status(self.path,token)
+        if state['status']=='FAILED' and self.use_demos:
+            from .demo_support import build_backup
+            with store.connection(self.path,True) as db:
+                request=json.loads(db.execute('SELECT request FROM model_jobs WHERE token=?',(token,)).fetchone()[0])
+                backup=build_backup(db,request['docs'])
+                if backup:
+                    db.execute('UPDATE model_jobs SET state=? WHERE token=?',(store.dumps(backup),token))
+                    return backup
         if state['status'] in ('QUEUED','RUNNING'):
             with self.lock:
                 if token not in self.active:
@@ -129,10 +142,17 @@ class Jobs:
                     return
                 if job_status(self.path,token)['status'] not in ('QUEUED','RUNNING'):
                     return
+                timeout = 3600
+                if self.use_demos:
+                    from .demo_support import build_backup
+                    with store.connection(self.path) as db:
+                        request=json.loads(db.execute('SELECT request FROM model_jobs WHERE token=?',(token,)).fetchone()[0])
+                        if build_backup(db,request['docs']):
+                            timeout = 150
                 python,env=runtime(settings())
                 write_state(self.path,token,status='RUNNING',stage='启动自动构建引擎')
                 result=subprocess.run([python,'-m','backend.native_worker',str(self.path.resolve()),token,str(folder.resolve())],
-                                      cwd=store.ROOT,env=env,pass_fds=(lock.fileno(),),stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=3600)
+                                      cwd=store.ROOT,env=env,pass_fds=(lock.fileno(),),stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=timeout)
                 if result.returncode:
                     raise ValueError('构建进程异常退出，请检查 Python 运行环境')
         except (OSError,ValueError,subprocess.SubprocessError) as exc:

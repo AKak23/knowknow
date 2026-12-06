@@ -205,7 +205,7 @@ function strataSVG(cls = '') {
 }
 /* Hovering a sample question previews the subgraph its answer would use. */
 function homeQuestions() {
-  return chatScopes().length > 1 ? [{ q: COMPARE_QUESTION, tag: '跨本体对比' }] : SAMPLE_QS[STATE.scope] || [{q: (DATASETS[STATE.scope]?.instances[0]?.name || curOnt().name) + ' 有哪些相关记录？',tag:'本体检索'}];
+  return chatScopes().length > 1 ? [{ q: COMPARE_QUESTION, tag: '跨本体对比' }] : demoQuestions[STATE.scope] || SAMPLE_QS[STATE.scope] || [{q: (DATASETS[STATE.scope]?.instances[0]?.name || curOnt().name) + ' 有哪些相关记录？',tag:'本体检索'}];
 }
 function homeHTML() {
   const o = curOnt(), build = STATE.homeMode === 'build';
@@ -463,6 +463,7 @@ function nodeDetail(id) {
   return `<div class="dhead" style="--ec:${t.color}">${shapeMark(n.type, 'big')}<h3>${esc(n.name)}</h3><span class="chip">${t.name}</span><span class="chip ghost">L0 实例层</span>${n.proposed && !STATE.committed.has(id) ? '<span class="chip lime">待确认</span>' : ''}</div>
     <button class="uplink" data-act="concept" data-id="${conceptOf(n)}">${I('up', 's')}所属概念<span class="ctag t-${n.type}"><i></i>${esc(N[conceptOf(n)]?.name || t.name)}</span><span class="muted">在本体层查看定义与同类实例</span></button>
     ${rule}
+    ${n.scopeConcepts?.length ? `<section><h4>适用对象类型</h4>${n.scopeConcepts.filter(k=>N[k]).map(conceptTag).join(' ')}</section>` : ''}
     <div class="dgrid">
       ${Object.keys(props).length ? `<section><h4>属性</h4><dl class="props">${Object.entries(props).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl></section>` : ''}
       <section><h4>关系</h4><div class="rels">${relRows(id)}</div></section>

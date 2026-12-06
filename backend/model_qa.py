@@ -5,9 +5,13 @@ from urllib.request import Request, urlopen
 from .native_build import is_kimi_coding, settings
 
 
-def synthesize(question, answer):
-    config=settings()
+def synthesize(question, answer, timeout=60):
+    try:
+        config=settings()
+    except ValueError:
+        config={}
     if not config.get('base_url') or not config.get('model') or not answer['results']:
+        answer['modelNotice']='使用当前本体与本地原文检索。'
         return
     sources=[]
     for r in answer['results'][:18]:
@@ -23,7 +27,7 @@ def synthesize(question, answer):
         headers['Authorization']='Bearer '+config['api_key'].strip()
     try:
         req=Request(config['base_url'].rstrip('/')+'/chat/completions',data=json.dumps(payload).encode(),headers=headers)
-        with urlopen(req,timeout=60) as response:
+        with urlopen(req,timeout=timeout) as response:
             content=json.load(response)['choices'][0]['message']['content']
         if content.strip().startswith('```'):
             content='\n'.join(content.strip().splitlines()[1:-1])

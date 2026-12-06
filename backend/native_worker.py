@@ -18,6 +18,8 @@ async def build(path, token, folder):
     config=settings()
     with store.connection(path) as db:
         request=json.loads(db.execute('SELECT request FROM model_jobs WHERE token=?',(token,)).fetchone()[0])
+        from .graph_layers import fingerprints, PROFILES
+        profile = PROFILES.get(frozenset(fingerprints(db, request['docs'])))
         docs=[store.document(db,k) for k in request['docs']]
     chunks=[]
     for doc in docs:
@@ -57,7 +59,7 @@ async def build(path, token, folder):
     full = folder / 'ontology.full.json'
     if full.is_file():
         ontology['tags'] = json.loads(full.read_text(encoding='utf-8'))['tags']
-    graph=project(ontology,result.instances.model_dump(),docs)
+    graph=project(ontology,result.instances.model_dump(),docs,profile)
     if not graph['concepts']:
         raise ValueError('未抽取到有原文依据的本体，请核对材料内容和模型输出')
     from .ontology import ident

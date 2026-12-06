@@ -66,6 +66,10 @@ class Handler(BaseHTTPRequestHandler):
                     result=store.catalog(db)
                     result['serviceBuild']=bool(ontology_service.configured_url())
                     result['modelBuild']=native_build.ready()
+                    result['demoFallback']=self.server.jobs.use_demos
+                    if self.server.jobs.use_demos:
+                        from backend.demo_support import sample_questions
+                        result['demoQuestions']=sample_questions(db)
                 elif not post and path.startswith('/api/original/'):
                     r=db.execute('SELECT data,original FROM docs WHERE id=?',(path.split('/')[-1],)).fetchone()
                     if not r or r['original'] is None:
@@ -80,6 +84,10 @@ class Handler(BaseHTTPRequestHandler):
                     result=ontology_service.poll(db,data['token'])
                 elif post and path=='/api/query':
                     result=retrieval.query(db,data)
+                    backup=None
+                    if self.server.jobs.use_demos and result.get('modelGraph'):
+                        from backend.demo_support import answer_backup
+                        backup=answer_backup(db,data['question'],result)
                 elif post and path=='/api/trial':
                     db.execute('SAVEPOINT trial')
                     info=ontology.material_change(db,data)
@@ -106,7 +114,10 @@ class Handler(BaseHTTPRequestHandler):
                     return self.reply(404,b'{"error":"Unknown endpoint"}')
             if path=='/api/query' and result.get('modelGraph'):
                 from backend.model_qa import synthesize
-                synthesize(data['question'],result)
+                synthesize(data['question'],result,timeout=12 if backup else 60)
+                if backup and not result.get('claims'):
+                    result=backup
+                    result['modelNotice']='本次使用已核验的演示回答，引文已匹配当前材料。'
             self.reply(200,store.dumps(result).encode())
         except (BrokenPipeError, ConnectionResetError):
             return
@@ -130,9 +141,14 @@ def main():
     parser.add_argument('--port',type=int,default=8765)
     parser.add_argument('--data-dir',type=Path,default=store.ROOT/'data')
     parser.add_argument('--open',action='store_true')
+    parser.add_argument('--with-demos',action='store_true')
     args=parser.parse_args()
     path=args.data_dir/'workbench.sqlite3'
     store.init(path)
+    demos = args.with_demos or path.parent.resolve() in {(store.ROOT / 'data' / k).resolve() for k in ('','scenario-demo','scenario-replay')}
+    if demos:
+        from backend.demo_support import install
+        install(path)
     try:
         httpd=ThreadingHTTPServer(('127.0.0.1',args.port),Handler)
     except OSError as error:
@@ -154,7 +170,7 @@ def main():
         parser.exit(1,f'端口 {args.port} 已被占用，可使用 --port 指定其他端口。\n')
     with httpd as server:
         server.db=path
-        server.jobs=native_build.Jobs(path)
+        server.jobs=native_build.Jobs(path,demos)
         url=f'http://127.0.0.1:{server.server_port}/'
         print(f'KnowKnow 工作台 {url}\n数据文件 {path}\n按 Ctrl+C 停止。',flush=True)
         if args.open:

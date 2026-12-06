@@ -79,7 +79,7 @@ async function watchBuild(t) {
         bodyOf(t).textContent='自动构建 · '+state.stage;
         if(state.status==='COMPLETED'){
           const o=state.ontology;
-          t.done={owner:o.id,title:o.name+' v'+o.version+' 已发布 · '+state.chunks+' 个原文片段、'+o.concepts+' 个概念、'+o.instances+' 个实例、'+o.relations+' 条关系'};
+          t.done={owner:o.id,title:o.name+' v'+o.version+(state.reused?' · 已使用相同材料的已核验版本 · ':' 已发布 · ')+state.chunks+' 个原文片段、'+o.concepts+' 个概念、'+o.instances+' 个实例、'+o.relations+' 条关系'};
           delete t.serviceRequest; delete t.build;
           await storeChat(chatOf(t.id)); await refresh(); renderTurn(t); calculateRuns(); renderSide(); return;
         }
@@ -475,10 +475,10 @@ ACTIONS['inspect-field'] = (b) => {
 
 ACTIONS['automatic-upload']=async()=>{
   const data=await api('catalog');
-  if(!data.modelBuild){
+  if(!data.modelBuild && !data.demoFallback){
     return modal('配置自动构建模型','<p>在项目的 <code>config/model.local.json</code> 中填写 base_url、model 和 API Key，保存后再次点击此入口。支持本机和兼容 Chat Completions 的网关。</p>');
   }
-  modal('上传文档，自动构建',`<form id="automatic-build-form"><label class="field"><span>来源文档</span><input type="file" required multiple name="files" accept=".txt,.md,.csv,.tsv,.json,.docx,.pptx,.xlsx,.pdf"></label><label class="field"><span>本体名称（选填）</span><input name="name" maxlength="80"></label><p class="muted sm">工作台会将所选文档的正文发送给已配置的模型，构建完成后自动发布并保留原文引用。</p><button class="tbtn primary">开始自动构建</button></form>`);
+  modal('上传文档，自动构建',`<form id="automatic-build-form"><label class="field"><span>来源文档</span><input type="file" required multiple name="files" accept=".txt,.md,.csv,.tsv,.json,.docx,.pptx,.xlsx,.pdf"></label><label class="field"><span>本体名称（选填）</span><input name="name" maxlength="80"></label><p class="muted sm">${data.modelBuild?'工作台会将所选文档的正文发送给已配置的模型。':'模型当前未配置。'}${data.demoFallback?'模型不可用时，相同演示材料会自动打开已核验版本。':''}</p><button class="tbtn primary">开始自动构建</button></form>`);
   const form=$('#automatic-build-form');
   form.onsubmit=e=>{
     e.preventDefault();

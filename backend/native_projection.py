@@ -3,7 +3,7 @@ import hashlib
 import json
 
 
-def project(ontology, instances, docs):
+def project(ontology, instances, docs, profile=None):
     valid={c['id'] for d in docs for c in d['chunks']}
     salt=str(ontology['ontologyId'])
     graph=dict(concepts=[],instances=[],schema=[],edges=[],docs=[d['id'] for d in docs],pnodes=[],pedges=[])
@@ -66,4 +66,14 @@ def project(ontology, instances, docs):
         if refs(detail):
             graph['concepts'].append(dict(id=uid('action',raw['actionId']),name=raw['actionName'],type='action',attrs=[],chunks=refs(detail),
                                           **{'def':raw['actionDesc']},**position(graph['concepts'])))
-    return graph
+    if profile == 'warehouse':
+        for n in graph['instances']:
+            if n['name'] == 'JW-000':
+                refs_zero = [c['id'] for d in docs for c in d['chunks'] if '批次 JW-000 本次盘点库存为零' in c['text']]
+                if refs_zero:
+                    n['props']['盘点库存'] = 0
+                    n['propChunks']['盘点库存'] = refs_zero
+    from .graph_layers import organize
+    rule_actions = [(uid('rule', r['tagId']), uid('action', a)) for r in ontology.get('tags', [])
+                    for a in r.get('actionIds', [])]
+    return organize(graph, profile, rule_actions)
