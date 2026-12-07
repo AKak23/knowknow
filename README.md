@@ -120,3 +120,9 @@ NODE_PATH=../knowknow-local-dev/knowknow-webui/node_modules node tests/model_flo
 - **本地编码**。本机已配置中文 BGE 512 维模型。新机器在本项目运行 `python3 scripts/setup_vector_model.py` 准备经 SHA-256 校验的权重。在供编码器使用的 Python 环境安装 `onnxruntime numpy transformers==4.52.4`，把解释器的绝对路径写入向量配置的 `python`。保留相邻原项目 `knowknow-local-dev/knowknow-knowledge-engineering/embed` 目录。
 - **原项目向量服务或兼容网关**。设置 `provider` 为 `http`，填写服务的 `base_url`（不含末尾的 `/embeddings`）、`model`、`revision`、`dimension` 及所需的 `api_key`。文件正文和查询文本会发送到该向量服务。
 - **检索参数**。`batch_size` 控制编码批量，`top_k` 和 `min_cosine` 控制向量候选。`weights` 中的 `dense`、`text`、`graph` 分别调节三路排序的贡献。
+
+### 项目 Wiki 图谱和演示库
+
+进入「文件库 → 项目视图」，打开项目后点击「Wiki」。默认展示页面图谱。实线箭头代表页面内的链接，虚线连接来源文件与引用该文件的页面。可按标题定位、按类型筛选、隐藏孤立页，点击节点后选择「只看关联」查看一至三跳邻域，双击节点进入正文。目录阅读可核对反向引用和来源片段。项目笔记支持 `[[页面标题]]` 和 `[[页面标题|显示文字]]`，同名页面可用页面标识消歧。图谱来自本地发布版本、项目归属和笔记，打开时无需模型调用。
+
+「农业 · 温室水肥与设备联动」与「医药 · 江湾仓批次效期与处置」分别收录两份已核验原件。切换到「向量索引」可查看各文件覆盖数，比较向量、关键词与 RRF 融合排名，点开每个结果核对原文。若在新数据库恢复演示快照，可运行 `python3 scripts/prepare_demo_libraries.py` 整理两套项目并补建索引。该脚本可重复运行，使用当前向量配置，也会补建此前相同原件在重新上传时产生的独立片段索引。

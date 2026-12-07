@@ -7,6 +7,9 @@ from contextlib import contextmanager
 
 ROOT = Path(__file__).resolve().parents[1]
 SEED = json.loads((ROOT / 'seed/catalog.json').read_text())
+SEED_MEMBERSHIPS = {'d1':['p1'],'d2':['p1','p2'],'d3':['p1'],'d4':['p2'],'d6':['p2']}
+
+
 class Conflict(ValueError):
     pass
 
@@ -102,6 +105,18 @@ def record(db, kind, key, revision, data):
     return current+1
 
 
+def project_documents(db, project):
+    if not db.execute("SELECT 1 FROM records WHERE kind='project' AND id=?", (project,)).fetchone():
+        raise ValueError('项目库不存在')
+    membership = {r[0]:json.loads(r[1]) for r in db.execute("SELECT id,data FROM records WHERE kind='membership'")}
+    docs = {}
+    for key, raw in db.execute('SELECT id,data FROM docs'):
+        doc = json.loads(raw)
+        if project in membership.get(key, doc.get('projects',SEED_MEMBERSHIPS.get(key,[]))):
+            docs[key] = doc
+    return docs
+
+
 def catalog(db):
     result = dict(ontologies=[], graphs={}, versions={}, docs=[], records=[])
     associations, entities, doc_nodes = {}, {}, {}
@@ -122,6 +137,7 @@ def catalog(db):
                 entities.setdefault(cid,set()).update((e['source'],e['target']))
     for row in db.execute('SELECT data FROM docs ORDER BY rowid DESC'):
         d = json.loads(row[0])
+        d.setdefault('projects', SEED_MEMBERSHIPS.get(d['id'],[]))
         d['onts'] = associations.get(d['id'],[])
         for c in d['chunks']:
             c['ents'] = sorted((set(c.get('ents',[])) | entities.get(c['id'],set())) & doc_nodes.get(d['id'],set()))

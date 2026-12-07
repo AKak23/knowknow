@@ -4,7 +4,7 @@ from collections import Counter, defaultdict, deque, namedtuple
 from math import log
 from . import vector_index
 from .graph_query import grounded_routes
-from .store import published, document
+from .store import published, document, project_documents
 from .knowknow_engine.fusion import rrf_fuse, dedupe_by_doc
 
 Hit = namedtuple('Hit','chunk_id rank')
@@ -231,3 +231,30 @@ def query(db, body):
             shared=set.intersection(*groups)
             summary.append('在命中路径中共同出现的实例有'+'、'.join(sorted(shared))+'。' if shared else '这些本体的命中路径中没有同名实例。')
     return dict(results=results,versions=versions,fields=fields,summary=' '.join(summary),modelGraph=model_graph,vectorModel=cfg['model'],vectorNotice='；'.join(dict.fromkeys(notices)))
+
+def project_search(db, data):
+    """The upstream search inspector compares dense, lexical and fused chunk rankings."""
+    docs = project_documents(db,data['project'])
+    question = data['question'].strip()
+    limit = int(data.get('limit',8))
+    if not question or len(question)>3000 or not 1<=limit<=30:
+        raise ValueError('请输入问题，返回条数范围为 1 到 30')
+    cfg = dict(vector_index.config(),top_k=limit)
+    notice = ''
+    try:
+        dense = vector_index.search(db,list(docs),question,cfg)
+    except vector_index.VectorError as err:
+        dense, notice = {}, str(err)
+    query_terms = terms(question)
+    words = {c['id']:terms(' '.join(c.get(k,'') for k in ('section','before','quote','text','after')))
+             for d in docs.values() for c in d['chunks']}
+    counts = Counter(t for ts in words.values() for t in ts)
+    lexical = {k:sum(1+log((len(words)+1)/(counts[t]+1)) for t in ts & query_terms)
+               for k,ts in words.items()}
+    channels = {}
+    for name,scores in [('dense',dense),('text',lexical)]:
+        ordered = sorted((k for k in scores if scores[k]>0),key=lambda k:(-scores[k],k))[:limit]
+        channels[name] = [dict(id=k,rank=i,score=scores[k]) for i,k in enumerate(ordered,1)]
+    blend = rrf_fuse({name:[Hit(r['id'],r['rank']) for r in rows] for name,rows in channels.items()},cfg['weights'])
+    fused = [dict(id=k,rank=i,score=blend[k]) for i,k in enumerate(sorted(blend,key=blend.get,reverse=True)[:limit],1)]
+    return dict(channels=channels,fused=fused,notice=notice)

@@ -1,5 +1,6 @@
 function setView(v, opts = {}) {
   if (!NAV.some(([key]) => key === v)) return;
+  disposeWikiGraph();
   STATE.view = v;
   $('#chatView').hidden = v !== 'chat';
   $('#pageView').hidden = v === 'chat';
@@ -61,7 +62,7 @@ function selectConceptRow(cid) { STATE.conceptSel = STATE.conceptSel === cid ? n
 
 
 
-const library = { view:'files', projectQuery:'', project:'all', ontology:'all', pending:[], memberships:{d1:['p1'],d2:['p1','p2'],d3:['p1'],d4:['p2'],d6:['p2']} };
+const library = { view:'files', projectQuery:'', project:'all', ontology:'all', pending:[], memberships:{} };
 const projectIds = doc => library.memberships[doc.id] || doc.projects || [];
 const projectTags = doc => PROJECTS.filter(p => projectIds(doc).includes(p.id)).map(p => `<span class="proj-tag">${esc(p.name)}</span>`).join('') || '<span class="muted sm">未归属项目</span>';
 const libStatus = { ready:'已入库', parsing:'处理中', idle:'未关联本体' };
@@ -101,7 +102,7 @@ function renderProjectLibrary() {
 }
 function enterProject(id) {
   clearFileFilters();
-  library.view='projects';library.project=id;projectTab='files';wikiSelection='';
+  library.view='projects';library.project=id;projectTab='files';resetWiki();
   renderFilesPage();
 }
 function addProjectFiles(id) {
@@ -122,6 +123,7 @@ async function attachProjectFiles(id) {
 
 
 function renderFilesPage(chunk) {
+  disposeWikiGraph();
   const byProject = library.view==='projects';
   if(byProject && !PROJECTS.some(p=>p.id===library.project))return renderProjectLibrary();
   if(byProject && projectTab!=='files')return projectKnowledge();

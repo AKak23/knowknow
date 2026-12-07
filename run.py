@@ -9,7 +9,7 @@ import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote, unquote, urlsplit
-from backend import store, documents, ontology, retrieval, ontology_service, native_build, vector_index
+from backend import store, documents, ontology, retrieval, ontology_service, native_build, vector_index, wiki_library
 
 WEB=store.ROOT/'web'
 FILE_LIMIT=16*1024**2
@@ -69,7 +69,7 @@ class Handler(BaseHTTPRequestHandler):
             if post and path in ('/api/model-build','/api/model-status'):
                 result=(self.server.jobs.submit(data) if path.endswith('build') else self.server.jobs.status(data['token']))
                 return self.reply(200,store.dumps(result).encode())
-            with store.connection(self.server.db,post and path not in ('/api/query','/api/vector-search')) as db:
+            with store.connection(self.server.db,post and path not in ('/api/query','/api/vector-search','/api/wiki','/api/project-search')) as db:
                 if not post and path=='/api/health':
                     result={'status':'ok','app':'knowknow-workbench','database':str(self.server.db.resolve())}
                 elif not post and path=='/api/catalog':
@@ -106,6 +106,10 @@ class Handler(BaseHTTPRequestHandler):
                     else:
                         vector_index.save(db,doc,cfg,embeddings)
                     result={'id':doc['id'],'indexed':not vector_error,'error':vector_error}
+                elif post and path=='/api/wiki':
+                    result=wiki_library.pages(db,data['project'])
+                elif post and path=='/api/project-search':
+                    result=retrieval.project_search(db,data)
                 elif post and path=='/api/vector-search':
                     docs = data['docs']
                     q = data['question'].strip()
