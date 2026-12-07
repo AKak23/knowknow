@@ -29,7 +29,7 @@ def prepare(db, request, private):
             break
         if not history:
             last_answer = answer
-        reply = ' '.join(c['text'] for c in answer.get('claims', []) if isinstance(c.get('text'), str))
+        reply = ' '.join(c['text'] for c in (answer.get('sections') or answer.get('claims', [])) if isinstance(c.get('text'), str))
         if not reply:
             fields = '；'.join(f"{f['name']} {f['key']} {f['value']}" for f in answer.get('fields', [])[:3])
             reply = answer.get('summary') or fields or ' '.join(r.get('excerpt','') for r in answer.get('results', [])[:2])

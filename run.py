@@ -170,8 +170,9 @@ class Handler(BaseHTTPRequestHandler):
             if path=='/api/query' and result.get('modelGraph'):
                 from backend.model_qa import synthesize
                 synthesize(data['question'],result,timeout=12 if backup else 60,history=history)
-                if backup and not result.get('claims'):
+                if backup and not (result.get('claims') or result.get('sections')):
                     result=backup
+                    result['reviewedFallback']=True
                     result['modelNotice']='本次使用已核验的演示回答，引文已匹配当前材料。'
             self.reply(200,store.dumps(result).encode())
         except (BrokenPipeError, ConnectionResetError):

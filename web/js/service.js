@@ -231,9 +231,10 @@ function prepareAnswer(t) {
   const edges = new Set(graph.edges.map((e) => e.id));
   for (const r of t.answer.results) {
     if (!chunks.includes(r.chunk)) chunks.push(r.chunk);
-    if (r.path && r.path.edges.every((id) => edges.has(id))) {
-      PATHS[r.path.id] = r.path;
-      if (!paths.includes(r.path.id)) paths.push(r.path.id);
+    for (const path of [r.path,...(r.coveragePaths||[]).map(p=>p.path)]) {
+      if (!path || !path.edges.every(id=>edges.has(id))) continue;
+      PATHS[path.id] = path;
+      if (!paths.includes(path.id)) paths.push(path.id);
     }
   }
   t.A = { paths, chunks };
@@ -241,13 +242,13 @@ function prepareAnswer(t) {
 function renderAnswer(t) {
   prepareAnswer(t);
   const body = $('#' + t.id + ' .abody');
-  const { results: rows, fields = [], claims = [] } = t.answer;
+  const { results: rows, fields = [], claims = [], sections = [] } = t.answer;
   if(hasDeletedScope(t)){
     const proof=(id,quote)=>{const r=rows.find(row=>row.chunk===id);return !CHUNKS[id]?'原文件已删除':r?`<button class="link" data-act="history-source" data-id="${esc(r.doc)}" data-c="${esc(id)}" data-quote="${esc(quote||'')}">查看原文</button>`:'';};
     body.innerHTML='<p class="muted sm">历史回答 · 当时使用的图谱版本已不可用</p>'+
       (t.answer.summary?answerProse(t.answer.summary):'')+
       fields.map(f=>`<div>${esc(f.name)} · ${esc(f.key)}${answerProse(f.value,null,(f.chunks||[]).map(k=>proof(k,'')).join(' '))}</div>`).join('')+
-      (claims.length?claims.map(c=>answerProse(c.text,null,proof(c.source,c.quote))):rows.map(r=>answerProse(r.excerpt,null,proof(r.chunk,r.excerpt)))).join('');
+      (sections.length?sections.map(s=>answerProse(s.text,null,s.refs.map(r=>proof(r.source,r.quote)).join(' '))):claims.length?claims.map(c=>answerProse(c.text,null,proof(c.source,c.quote))):rows.map(r=>answerProse(r.excerpt,null,proof(r.chunk,r.excerpt)))).join('');
     return;
   }
   const versions = Object.entries(t.answer.versions)
@@ -323,6 +324,17 @@ function renderAnswer(t) {
       .join('');
   }
   const cite = (id, quote) => citeBtn(id, t.A.chunks.indexOf(id) + 1, quote);
+  const sectionCitations = new Map();
+  function sectionReference(ref) {
+    const row = rows.find(r=>r.chunk===ref.source);
+    if (!row || !CHUNKS[ref.source]) return '<span class="muted sm">原文件已删除</span>';
+    const key = JSON.stringify([ref.source,ref.quote]);
+    if (!sectionCitations.has(key)) sectionCitations.set(key,{...ref, doc:row.doc, n:sectionCitations.size+1});
+    const item=sectionCitations.get(key);
+    return `<button class="cite" data-act="history-source" data-c="${esc(item.source)}" data-id="${esc(item.doc)}" data-quote="${esc(item.quote)}" aria-label="核对引用 ${item.n}">${item.n}</button>`;
+  }
+  const prose = sections.map(s=>answerProse(s.text,annotate,s.refs.map(sectionReference).join(' '))).join('');
+  const quotes = [...sectionCitations.values()].map(r=>`<p>${sectionReference(r)} ${esc(docById(r.doc)?.name)} · “${esc(r.quote)}”</p>`).join('');
   const claimRows = claims
     .map((c) => {
       const rule = fields.find(
@@ -358,6 +370,7 @@ function renderAnswer(t) {
       }><button class="dn mono" data-act="${path ? 'path' : 'chunk'}" data-id="${esc(
         path?.id || r.chunk
       )}">${String(i + 1).padStart(2, '0')}</button><div>${route ? '<strong>' + route + '</strong>' : ''}
+        ${(r.coveragePaths||[]).slice(1).filter(p=>t.A.paths.includes(p.path.id)).map(p=>`<button class="link" data-act="path" data-id="${esc(p.path.id)}">${esc(p.subject)} · ${esc(p.path.title)}</button>`).join(' ')}
         ${answerProse(r.excerpt, annotate, cite(r.chunk, r.excerpt))}</div></li>`;
     })
     .join('');
@@ -377,13 +390,14 @@ function renderAnswer(t) {
     (fields.length ? '查询到以下本体记录。' : '检索到 ' + t.A.chunks.length + ' 段相关原文。');
   body.innerHTML =
     trace +
-    (claimRows
+    (prose ? '<div class="synthesis-answer">' + prose + '</div>' : claimRows
       ? '<ol class="claim-list">' + claimRows + '</ol>'
       : '<div class="lead">' + answerProse(lead, annotate) + '</div>') +
     (t.answer.modelNotice ? '<p class="note">' + esc(t.answer.modelNotice) + '</p>' : '') +
-    (claimRows
+    (t.answer.coverageNotice ? '<p class="note">'+esc(t.answer.coverageNotice)+'</p>' : '') +
+    (prose || claimRows
       ? '<details class="answer-evidence"><summary>查看检索记录与图谱路径</summary>' +
-        details +
+        quotes + details +
         '</details>'
       : details) +
     `<div class="afoot"><span class="basis mono">${esc(versions)} · ${
@@ -416,8 +430,21 @@ async function ask(q, o = {}) {
     const started = performance.now();
     const drafts = Object.fromEntries(refs.map(id=>[id,draftFor(chat,id)?.id]).filter(([,id])=>id));
     await pendingWrites.get('chat/' + chat.id);
-    turn.answer = await api('query', {question:q, scopes:refs, chat:chat.id, drafts}, controller.signal);
+    const response = await api('query', {question:q, scopes:refs, chat:chat.id, drafts}, controller.signal);
+    const normalize = s=>s.replace(/[？?。\s]/g,'');
+    const fixed = !Object.keys(drafts).length && refs.length===1 &&
+      (response.reviewedFallback || (!response.modelGraph && SAMPLE_QS[refs[0]]?.some(item=>normalize(item.q)===normalize(q))));
+    if (fixed) {
+      const remaining = 3000 + Math.random()*2000 - (performance.now()-started);
+      if (remaining>0) await new Promise((resolve,reject)=>{
+        const abort=()=>{clearTimeout(timer);reject(new DOMException('Stopped','AbortError'));};
+        const timer=setTimeout(()=>{controller.signal.removeEventListener('abort',abort);resolve();},remaining);
+        if(controller.signal.aborted) abort();
+        else controller.signal.addEventListener('abort',abort,{once:true});
+      });
+    }
     if (!CHATS.includes(chat)) return;
+    turn.answer=response;
     turn.queryMs = performance.now() - started;
     renderAnswer(turn);
     if (chat === curChat() && turn.A.paths.length) {

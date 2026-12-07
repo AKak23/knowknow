@@ -198,7 +198,7 @@ function init() {
   STATE.fast = qs.has('fast');
   renderTop(); buildChat(); renderAttach();
   restoreThreads();
-  const first = makeChat({scope:ont()?.id||null});
+  const first = CHATS.find(c=>c.id===qs.get('chat')) || makeChat({scope:ont()?.id||null});
   openChat(first.id,{noFocus:true});
   document.addEventListener('click', onClick);
   document.addEventListener('keydown', onMentionKey, true);

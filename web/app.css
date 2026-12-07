@@ -1053,3 +1053,5 @@ body.reduce .spin{border-top-color:var(--lime);border-right-color:var(--lime)}
 .answer-table :where(th,td){padding:.4em .75em;border:1px solid var(--line2);max-width:26em;vertical-align:top}
 .answer-table th{background:var(--s1);font-weight:600}
 .dep>div{min-width:0}.answer-prose code{font-family:var(--mono)}
+
+.synthesis-answer{line-height:1.85}.synthesis-answer>.answer-prose{margin:.85em 0}.synthesis-answer>.answer-prose:first-child{font-weight:600}

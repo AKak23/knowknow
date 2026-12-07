@@ -2,7 +2,7 @@
 import re
 from collections import Counter, defaultdict, deque, namedtuple
 from math import log
-from . import vector_index
+from . import vector_index, synthesis
 from .graph_query import grounded_routes
 from .store import published, document, project_documents
 from .knowknow_engine.fusion import rrf_fuse, dedupe_by_doc
@@ -129,12 +129,23 @@ def search_one(db, owner, question, dense=None, weights=None, snapshot=None):
     ordered = dedupe_by_doc(sorted(blend,key=blend.get,reverse=True),sources,6)
     forced = list(dict.fromkeys(row[0] for row in direct))[:12]
     selected = list(dict.fromkeys([*forced,*ordered[:8]]))
+    tags, subjects, coverage_paths = {}, [], {}
+    if info.get('engine') == 'evidence_first' and synthesis.requested(question):
+        selected, routes, tags, subjects = synthesis.plan(g, question, chunks, sources, ordered, terms)
+        for k, by_subject in routes.items():
+            coverage_paths[k] = []
+            for name, chain in by_subject.items():
+                path = dict(id='path_'+owner+'_'+chain[0]['source']+'_'+k,
+                            nodes=[chain[0]['source']]+[e['target'] for e in chain],
+                            edges=[e['id'] for e in chain], chunks=[k], title=chain[-1]['label'])
+                coverage_paths[k].append(dict(subject=name,path=path))
+            paths[k] = coverage_paths[k][0]['path']
     results=[]
     for k in selected:
         c=chunks[k]
         path=paths.get(k)
         results.append(dict(owner=owner,chunk=k,doc=sources[k].doc_id,excerpt=c.get('quote') or c.get('text',''),
-                            retrieval=dict(ranks={name:r[k] for name,r in ranks.items() if k in r},
+                            coverage=tags.get(k,[]), coveragePaths=coverage_paths.get(k,[]), subjects=subjects, retrieval=dict(ranks={name:r[k] for name,r in ranks.items() if k in r},
                                            cosine=round(dense[k],6) if k in dense else None,
                                            rrf=round(blend.get(k,0),6)),
                             path=path,mode=mode if k in forced else '',labels=[nodes[n]['name'] for n in path['nodes']] if path else [],

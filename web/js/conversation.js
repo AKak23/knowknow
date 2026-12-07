@@ -190,7 +190,7 @@ function revealTarget(id) {
 /* ---------- pages ---------- */
 function copyTurn(tid) {
   const el = $(`#${tid} .abody`); if (!el) return;
-  const text = [...el.querySelectorAll('.lead,.dep p,.gap p')].map(x => x.innerText.replace(/\s+/g, ' ')).join('\n');
+  const text = el.querySelector('.synthesis-answer')?.innerText || [...el.querySelectorAll('.lead,.dep p,.gap p')].map(x => x.innerText.replace(/\s+/g, ' ')).join('\n');
   (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(() => toast('已复制回答'), () => toast('复制失败，请手动选择文本'));
 }
 
