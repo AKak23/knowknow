@@ -38,6 +38,8 @@ def init(path):
     path.parent.mkdir(parents=True, exist_ok=True)
     with connection(path, True) as db:
         for ddl in [
+            'CREATE TABLE IF NOT EXISTS chat_edits(id TEXT PRIMARY KEY,chat TEXT NOT NULL,owner TEXT NOT NULL,base INTEGER NOT NULL,graph TEXT NOT NULL,active INTEGER NOT NULL)',
+            'CREATE UNIQUE INDEX IF NOT EXISTS chat_edit_head ON chat_edits(chat,owner) WHERE active=1',
             'CREATE TABLE IF NOT EXISTS model_jobs(token TEXT PRIMARY KEY,request TEXT NOT NULL,state TEXT NOT NULL)',
             'CREATE TABLE IF NOT EXISTS service_jobs(token TEXT PRIMARY KEY,job TEXT NOT NULL,docs TEXT NOT NULL,status TEXT NOT NULL,result TEXT)',
             'CREATE TABLE IF NOT EXISTS requests(id TEXT PRIMARY KEY,body TEXT NOT NULL,result TEXT NOT NULL)',
@@ -81,6 +83,9 @@ def check_version(info, expected):
 
 def publish(db, info, graph, title, diff, version=None, operation=None):
     v = version if version is not None else info['version']+1
+    for source in graph['docs']:
+        if not db.execute('SELECT 1 FROM docs WHERE id=?',(source,)).fetchone():
+            raise Conflict('来源文件已删除，请重新选择材料')
     stamp = now()
     info = dict(info, version=v, updated=stamp, concepts=len(graph['concepts']), instances=len(graph['instances']),
                 relations=len(graph['edges']), docs=len(graph['docs']), status='ready')
@@ -99,6 +104,8 @@ def document(db, key):
 
 
 def record(db, kind, key, revision, data):
+    if kind=='chat' and db.execute("SELECT 1 FROM records WHERE kind='deleted-chat' AND id=?",(key,)).fetchone():
+        raise Conflict('会话已删除')
     if kind=='project' and db.execute("SELECT 1 FROM records WHERE kind='deleted-project' AND id=?",(key,)).fetchone():
         raise Conflict('项目已删除')
     if kind in ('membership','ontology-projects'):

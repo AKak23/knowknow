@@ -14,7 +14,7 @@ const isRename = q => /(改名|重命名|改成|改为|更名)/.test(q);
 function detectIntent(q) {
   const s = q.replace(/\s/g, '');
   if (/(新建|创建|构建|搭建|建立|建一个|建个|做一个)/.test(s) && /本体/.test(s)) return 'build';
-  if (isRename(q)) return 'update';
+  if (parseNodeRename(q) || isRename(q)) return 'update';
   if (isModify(q) || /(更新|编辑|修改)(一下)?(当前)?本体|补充本体/.test(s)) return 'update';
   return null;
 }
@@ -188,8 +188,9 @@ function setScope(id) {
   const c = curChat(); if (c) { c.scope = id; c.references = (c.references || []).filter(ref => ref !== id); }
   STATE.scope = id; storeChat(c).catch(showError); refreshScopeLabels(); renderTop();
   if (!STATE.turns.length) renderHome();
-  if (!graph) { useDS(id); return; }
-  if (CUR_DS !== id) { STATE.active = null; STATE.sel = null; switchDS(id); renderLayers(); renderInspector(); if (STATE.panel) scene({ all: 'base', camera: 'fit' }); }
+  const dataset=chatDataset(c,id);
+  if (!graph) { useDS(dataset); return; }
+  if (CUR_DS !== dataset) { STATE.active = null; STATE.sel = null; switchDS(dataset); renderLayers(); renderInspector(); if (STATE.panel) scene({ all: 'base', camera: 'fit' }); }
 }
 function showDS(id) {
   if (STATE.view !== 'chat') setView('chat');

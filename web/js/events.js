@@ -1,4 +1,5 @@
 const ACTIONS = {
+  'delete-file':b=>removeFile(b.dataset.id),'delete-chat':b=>removeChat(b.dataset.id),
   'row-projects':fileProjectMenu,'row-project-save':saveRowProjects,'row-project-close':closeMenu,
   'ontology-name':b=>renameOntology(ONTS.find(o=>o.id===b.dataset.id)),
   'ont-projects':b=>ontologyMetadata(ONTS.find(o=>o.id===b.dataset.id)),

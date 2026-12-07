@@ -98,6 +98,7 @@ function focusEdge(eid) {
   renderInspector(); markThread({ ents: [e.source, e.target] });
 }
 function focusChunk(cid, from) {
+  if (!CHUNKS[cid]) return toast('原文件已删除');
   ensurePanel();
   const A = STATE.active && STATE.active.A;
   const edges = Object.values(E).filter(e => (e.chunks || []).includes(cid) && graph.findById(e.id));
@@ -235,8 +236,9 @@ function openChat(id, opts = {}) {
 }
 /* Keep the canvas in step with the open conversation's ontology and latest answer. */
 function syncCanvas(c) {
-  if (!c.turns.length || !c.scope) { if (STATE.panel) closePanel(); if (c.scope) switchDS(c.scope); return; }
-  const ds = (STATE.active && STATE.active.ds) || c.scope;
+  if (!c.turns.length || !c.scope) { if (STATE.panel) closePanel(); if (c.scope) switchDS(chatDataset(c,c.scope)); return; }
+  const ds = scopeKey([c.scope, ...(c.references || [])].map(id=>chatDataset(c,id)));
+  if (STATE.active?.ds !== ds) STATE.active = null;
   if (!graph) { useDS(ds); return; }
   switchDS(ds);
   renderLayers(); renderInspector();
@@ -296,6 +298,7 @@ function chatMenu(anchor) {
   m.innerHTML = `<div class="mlabel2">移到项目</div>${PROJECTS.map(p => `<button class="mi" data-act="move-chat" data-id="${c.id}" data-p="${p.id}">${I('folder', 's')}<span><b>${esc(p.name)}</b></span>${c.project === p.id ? I('check', 's') : ''}</button>`).join('')}
     <button class="mi" data-act="proj-new" data-chat="${c.id}">${I('plus', 's')}<span><b>新建项目并移入</b></span></button>
     ${c.project ? `<div class="mrule"></div><button class="mi" data-act="move-chat" data-id="${c.id}" data-p="">${I('left', 's')}<span><b>移出项目</b></span></button>` : ''}`;
+  m.insertAdjacentHTML('beforeend',`<button class="mi destructive" data-act="delete-chat" data-id="${esc(c.id)}">${I('trash','s')}删除会话</button>`);
   showMenu(anchor);
 }
 function projectDialog(chatId) {

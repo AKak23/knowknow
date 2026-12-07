@@ -38,12 +38,16 @@ def snapshot():
 def install(path):
     versions, files, chats, _ = snapshot()
     with store.connection(path, True) as db:
-        db.executemany('INSERT OR IGNORE INTO docs VALUES(?,?,?)', files)
+        for row in files:
+            if not db.execute("SELECT 1 FROM records WHERE kind='deleted-file' AND id=?",(row[0],)).fetchone():
+                db.execute('INSERT OR IGNORE INTO docs VALUES(?,?,?)',row)
         for row in versions:
             if db.execute("SELECT 1 FROM records WHERE kind='deleted-ontology' AND id=?",(row[0],)).fetchone():
                 continue
             db.execute('INSERT OR IGNORE INTO versions VALUES(?,?,?,?,?)',row)
-        db.executemany('INSERT OR IGNORE INTO records VALUES(?,?,?,?)', chats)
+        for row in chats:
+            if not db.execute("SELECT 1 FROM records WHERE kind='deleted-chat' AND id=?",(row[1],)).fetchone():
+                db.execute('INSERT OR IGNORE INTO records VALUES(?,?,?,?)',row)
 
 
 def graph_version(db,owner):

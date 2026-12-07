@@ -9,7 +9,7 @@ import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote, unquote, urlsplit
-from backend import store, documents, ontology, retrieval, ontology_service, native_build, vector_index, wiki_library, library_management
+from backend import store, documents, ontology, retrieval, ontology_service, native_build, vector_index, wiki_library, library_management, source_removal, chat_updates
 
 WEB=store.ROOT/'web'
 FILE_LIMIT=16*1024**2
@@ -69,11 +69,12 @@ class Handler(BaseHTTPRequestHandler):
             if post and path in ('/api/model-build','/api/model-status'):
                 result=(self.server.jobs.submit(data) if path.endswith('build') else self.server.jobs.status(data['token']))
                 return self.reply(200,store.dumps(result).encode())
-            with store.connection(self.server.db,post and path not in ('/api/query','/api/vector-search','/api/wiki','/api/project-search')) as db:
+            with store.connection(self.server.db,post and path not in ('/api/query','/api/vector-search','/api/wiki','/api/project-search','/api/file-impact')) as db:
                 if not post and path=='/api/health':
                     result={'status':'ok','app':'knowknow-workbench','database':str(self.server.db.resolve())}
                 elif not post and path=='/api/catalog':
                     result=store.catalog(db)
+                    result['chatDrafts']=[dict(id=r['id'],owner=r['owner'],chat=r['chat'],base=r['base'],active=bool(r['active']),graph=json.loads(r['graph'])) for r in db.execute('SELECT * FROM chat_edits')]
                     cfg = vector_index.config()
                     counts, errors = vector_index.status(db,cfg)
                     for doc_info in result['docs']:
@@ -101,6 +102,7 @@ class Handler(BaseHTTPRequestHandler):
                 elif post and path in ('/api/upload','/api/reindex'):
                     if path=='/api/upload':
                         db.execute('INSERT INTO docs VALUES(?,?,?)',(doc['id'],store.dumps(doc),raw))
+                    store.document(db,doc['id'])
                     if vector_error:
                         db.execute('INSERT OR REPLACE INTO vector_errors VALUES(?,?)',(doc['id'],vector_error))
                     else:
@@ -121,9 +123,11 @@ class Handler(BaseHTTPRequestHandler):
                 elif post and path=='/api/service-status':
                     result=ontology_service.poll(db,data['token'])
                 elif post and path=='/api/query':
-                    result=retrieval.query(db,data)
+                    private=chat_updates.snapshots(db,data.get('chat'),data['scopes'],data.get('drafts')) if data.get('chat') else {}
+                    result=retrieval.query(db,data,private)
+                    result['private']=bool(private)
                     backup=None
-                    if self.server.jobs.use_demos and result.get('modelGraph'):
+                    if not private and self.server.jobs.use_demos and result.get('modelGraph'):
                         from backend.demo_support import answer_backup
                         backup=answer_backup(db,data['question'],result)
                 elif post and path=='/api/trial':
@@ -132,8 +136,8 @@ class Handler(BaseHTTPRequestHandler):
                     result=retrieval.query(db,dict(scopes=[info['id']],question=data['question']))
                     db.execute('ROLLBACK TO trial')
                     db.execute('RELEASE trial')
-                elif post and path in ('/api/material','/api/version'):
-                    action=ontology.material_change if path.endswith('material') else ontology.edit
+                elif post and path in ('/api/material','/api/version','/api/chat-update'):
+                    action={'/api/material':ontology.material_change,'/api/version':ontology.edit,'/api/chat-update':chat_updates.change}[path]
                     key=data.get('requestId')
                     prior=db.execute('SELECT body,result FROM requests WHERE id=?',(key,)).fetchone() if key else None
                     if prior:
@@ -146,6 +150,10 @@ class Handler(BaseHTTPRequestHandler):
                         result=action(db,data)
                         if key:
                             db.execute('INSERT INTO requests VALUES(?,?,?)',(key,store.dumps(data),store.dumps(result)))
+                elif post and path=='/api/file-impact':
+                    result=source_removal.impact(db,data['id'])
+                elif post and path=='/api/file-delete':
+                    result=source_removal.delete(db,data['id'],data['expected'])
                 elif post and path=='/api/library-delete':
                     result=library_management.delete(db,data['kind'],data['id'],data['revision'])
                 elif post and path=='/api/ontology-name':

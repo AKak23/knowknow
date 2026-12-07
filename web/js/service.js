@@ -111,6 +111,8 @@ async function refresh(initial = false, deletedProject = null) {
   DOCS.splice(0, DOCS.length, ...data.docs);
   Object.keys(DATASETS).forEach((k) => delete DATASETS[k]);
   Object.assign(DATASETS, data.graphs);
+  chatDrafts.clear();
+  for(const draft of data.chatDrafts||[]){DATASETS[draft.id]=draft.graph;chatDrafts.set(draft.id,draft);}
   Object.assign(VERSIONS_BY, data.versions);
   STATE.version = ont()?.version || 0;
   ontologyMemberships.clear();library.memberships={};
@@ -138,7 +140,7 @@ async function refresh(initial = false, deletedProject = null) {
   }
   if(STATE.scope&&!data.graphs[STATE.scope])STATE.scope=null;
   if(!STATE.scope)STATE.homeMode='build';
-  const remaining=active.split('+').filter(k=>data.graphs[k]);
+  const remaining=active.split('+').filter(k=>DATASETS[k]);
   const key=scopeKey(remaining.length?remaining:ONTS.slice(0,1).map(o=>o.id));
   if (graph) {
     CUR_DS = null;
@@ -241,8 +243,8 @@ function renderAnswer(t) {
   const body = $('#' + t.id + ' .abody');
   const { results: rows, fields = [], claims = [] } = t.answer;
   if(hasDeletedScope(t)){
-    const proof=(id,quote)=>{const r=rows.find(row=>row.chunk===id);return r?`<button class="link" data-act="history-source" data-id="${esc(r.doc)}" data-c="${esc(id)}" data-quote="${esc(quote||'')}">查看原文</button>`:'';};
-    body.innerHTML='<p class="muted sm">历史回答 · 所引用的本体已删除</p>'+
+    const proof=(id,quote)=>{const r=rows.find(row=>row.chunk===id);return !CHUNKS[id]?'原文件已删除':r?`<button class="link" data-act="history-source" data-id="${esc(r.doc)}" data-c="${esc(id)}" data-quote="${esc(quote||'')}">查看原文</button>`:'';};
+    body.innerHTML='<p class="muted sm">历史回答 · 当时使用的图谱版本已不可用</p>'+
       (t.answer.summary?`<p>${esc(t.answer.summary)}</p>`:'')+
       fields.map(f=>`<p>${esc(f.name)} · ${esc(f.key)} · ${esc(f.value)} ${(f.chunks||[]).map(k=>proof(k,'')).join(' ')}</p>`).join('')+
       (claims.length?claims.map(c=>`<p>${esc(c.text)} ${proof(c.source,c.quote)}</p>`):rows.map(r=>`<p>${esc(r.excerpt)} ${proof(r.chunk,r.excerpt)}</p>`)).join('');
@@ -252,7 +254,7 @@ function renderAnswer(t) {
     .map(([id, v]) => ontNameOf(id) + ' v' + v)
     .join(' · ');
   const basis = body.closest('.turn').querySelector('.abasis');
-  if (basis) basis.textContent = '基于 ' + versions;
+  if (basis) basis.textContent = '基于 ' + versions+(t.answer.private?' · 本次对话试用':'');
   const steps = [
     ['选择本体', versions],
     ['检索原文', '命中 ' + t.A.chunks.length + ' 个片段'],
@@ -404,7 +406,7 @@ function stopRun() {
 async function ask(q, o = {}) {
   if (STATE.busy || !q.trim() || !STATE.scope) return;
   const refs = chatScopes(),
-    ds = scopeKey(refs),
+    ds = scopeKey(refs.map(id=>chatDataset(curChat(),id))),
     chat = curChat();
   const turn = addTurn(q, 'answer', { ...o, ds, agent: o.agent || 'qa' });
   turn.when = new Date().toLocaleDateString();
@@ -415,7 +417,9 @@ async function ask(q, o = {}) {
   $('#' + turn.id + ' .abody').textContent = '正在查询本体和原文…';
   try {
     const started = performance.now();
-    turn.answer = await api('query', { question: q, scopes: refs }, controller.signal);
+    const drafts = Object.fromEntries(refs.map(id=>[id,draftFor(chat,id)?.id]).filter(([,id])=>id));
+    turn.answer = await api('query', {question:q, scopes:refs, chat:chat.id, drafts}, controller.signal);
+    if (!CHATS.includes(chat)) return;
     turn.queryMs = performance.now() - started;
     renderAnswer(turn);
     if (chat === curChat() && turn.A.paths.length) {
@@ -426,6 +430,7 @@ async function ask(q, o = {}) {
       overview(false);
     }
   } catch (err) {
+    if (!CHATS.includes(chat)) return;
     turn.error = err.name === 'AbortError' ? '已停止查询' : err.message;
     renderTurn(turn);
   } finally {
@@ -433,6 +438,6 @@ async function ask(q, o = {}) {
     STATE.busy = false;
     updateSend();
     calculateRuns();
-    await storeChat(chat).catch(showError);
+    if (CHATS.includes(chat)) await storeChat(chat).catch(showError);
   }
 }

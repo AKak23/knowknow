@@ -4,7 +4,14 @@ from . import store
 
 
 def delete(db, kind, key, revision):
-    if kind == 'ontology':
+    if kind == 'chat':
+        row=db.execute("SELECT rev FROM records WHERE kind='chat' AND id=?",(key,)).fetchone()
+        if (row[0] if row else 0)!=revision:
+            raise store.Conflict('会话已更新，请刷新重试')
+        db.execute('DELETE FROM chat_edits WHERE chat=?',(key,))
+        db.execute("DELETE FROM records WHERE kind='chat' AND id=?",(key,))
+    elif kind == 'ontology':
+        db.execute('DELETE FROM chat_edits WHERE owner=?',(key,))
         info,_ = store.published(db,key)
         store.check_version(info,revision)
         db.execute("UPDATE model_jobs SET state=? WHERE json_extract(state,'$.ontology.id')=?",

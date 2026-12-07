@@ -16,7 +16,7 @@ const STATE = {
 };
 
 const CHUNKS = {};
-function indexChunks() { DOCS.forEach(d => d.chunks.forEach(c => { CHUNKS[c.id] = { ...c, doc: d.id, docName: d.name }; })); }
+function indexChunks() { for(const key of Object.keys(CHUNKS))delete CHUNKS[key]; DOCS.forEach(d => d.chunks.forEach(c => { CHUNKS[c.id] = { ...c, doc: d.id, docName: d.name }; })); }
 const chunkText = c => c.quote || c.text;
 const chunkTitle = id => { const c = CHUNKS[id]; return c ? `${c.docName} · 第 ${c.page} 页` : id; };
 const docById = id => DOCS.find(d => d.id === id);
@@ -38,6 +38,7 @@ function conceptTag(id) {
   return `<button type="button" class="ctag t-${n.type}" data-act="concept" data-id="${id}" aria-label="${esc(n.name)}，本体层概念"><i aria-hidden="true"></i>${esc(n.name)}</button>`;
 }
 function citeBtn(id, n, quote = '') {
+  if(!CHUNKS[id])return '<span class="muted sm">原文件已删除</span>';
   return `<button type="button" class="cite" data-act="chunk" data-id="${id}" ${quote ? `data-quote="${esc(quote)}"` : ''} aria-label="原文证据 ${n || ''}：${esc(chunkTitle(id))}">${n || '·'}</button>`;
 }
 function citeMap(chunks) { const m = {}; chunks.forEach((c, i) => { m[c] = i + 1; }); return m; }
@@ -104,9 +105,11 @@ function toast(msg) { const t = $('#toast'); t.innerHTML = msg; t.classList.add(
 function announce(msg) { $('#live').textContent = msg; }
 const ont = () => ONTS.find(o => o.id === 'o1') || ONTS[0];
 const curOnt = () => ONTS.find(o => o.id === STATE.scope) || ont();
-function scopeText(id = STATE.scope) {
+function scopeText(id = chatDataset(curChat(), STATE.scope)) {
   if (!id) return '';
   if (id.includes('+')) return id.split('+').map(ontNameOf).join('、');
+  const draft = chatDrafts.get(id);
+  if (draft) return ontNameOf(draft.owner) + ' v' + draft.base + ' · 本次对话试用';
   const o = ONTS.find(x => x.id === id);
   return o ? o.name + ' v' + (id === 'o1' ? STATE.version : o.version) + (id === 'o1' && STATE.trial ? ' + 试用' : '') : '';
 }
@@ -441,6 +444,7 @@ function inspBody(A) {
   const sel = A.chunks.includes(STATE.selChunk) ? STATE.selChunk : A.chunks[0];
   return `<div class="split"><div class="rlist" role="listbox" aria-label="原文证据">${A.chunks.map((cid, i) => {
     const c = CHUNKS[cid];
+    if (!c) return '<span class="muted sm">原文件已删除</span>';
     return `<button class="rec${cid === sel ? ' on' : ''}" role="option" aria-selected="${cid === sel}" data-act="chunk" data-id="${cid}"><span class="rn cite-n mono">${citeNo(cid)}</span><span class="rt"><b class="ell2">${esc(chunkText(c))}</b><small class="ell">${esc(c.docName)} · 第 ${c.page} 页</small></span></button>`;
   }).join('')}</div><div class="detail">${chunkDetail(sel)}</div></div>`;
 }

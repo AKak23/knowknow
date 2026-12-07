@@ -22,7 +22,7 @@ function renderTurn(t) {
       ONTS.some(o=>o.id===t.done.owner)
         ? `<div class="pacts"><button class="tbtn" data-act="view" data-v="ontology" data-o="${t.done.owner}">查看本体</button><button class="tbtn primary" data-act="use-ont" data-id="${t.done.owner}">用它提问</button></div>`
         : ''
-    }`;
+    }${draftControls(t)}`;
   } else if (t.review) renderReview(t);
   else if (t.serviceRequest) watchBuild(t);
   else if (t.build) renderBuild(t);
@@ -76,6 +76,7 @@ async function watchBuild(t) {
       await api('model-build',req);
       while(true){
         const state=await api('model-status',{token:req.requestId});
+        if (!bodyOf(t)) return;
         bodyOf(t).textContent='自动构建 · '+state.stage;
         if(state.status==='COMPLETED'){
           const o=state.ontology;
@@ -96,6 +97,7 @@ async function watchBuild(t) {
     await api('service-build', req);
     while (true) {
       const s = await api('service-status', { token: req.requestId });
+      if (!bodyOf(t)) return;
       bodyOf(t).textContent = 'ontology_ai · ' + s.stage + ' · ' + s.progress + '%';
       if (s.objects) {
         await preview(t, {
@@ -129,6 +131,7 @@ async function watchBuild(t) {
       await new Promise((r) => setTimeout(r, 2000));
     }
   } catch (e) {
+    if (!bodyOf(t)) return;
     bodyOf(t).innerHTML =
       '<p class="lead">' +
       esc(e.message) +
@@ -159,10 +162,11 @@ function renderReview(t) {
             .join('')}</div>`
         : ''
     }
-    <div class="pacts"><button class="tbtn primary" data-act="commit-turn" data-t="${t.id}">确认${
+    ${r.choices?.length>1?`<label class="field"><span>匹配到多个节点</span><select name="rename-target">${options([['','请选择节点'],...r.choices.map(c=>[c.node,c.label])],r.payload.node||'')}</select></label>`:''}
+    <div class="pacts">${r.payload.owner?`<button class="tbtn" data-act="apply-private" data-t="${t.id}">仅在本次对话使用</button>`:''}<button class="tbtn primary" data-act="commit-turn" data-t="${t.id}">确认${
     r.payload.owner ? '保存新版本' : '构建'
   }</button>${
-    r.api === 'material'
+    r.api === 'material' && !r.payload.owner
       ? '<button class="tbtn" data-act="trial-turn" data-t="' + t.id + '">试问草案</button>'
       : ''
   }<button class="tbtn ghost" data-act="discard-turn" data-t="${t.id}">放弃</button></div></div>`;
@@ -172,6 +176,7 @@ async function preview(t, payload) {
   t.review = {
     api: 'material',
     payload,
+    previous:draftFor(chatOf(t.id),payload.owner)?.id,
     facts,
     selected: facts.map((f, i) => i),
     title: payload.owner ? '核对本体更新提案' : '核对「' + payload.name + '」的构建结果',
@@ -220,6 +225,7 @@ async function submitText(raw, o = {}) {
     try {
       const keys = file ? [await uploadFile(file.file)] : [];
       if (file) await refresh();
+      const edit = file ? null : explicitEdit(text);
       if (kind === 'build') {
         t.build = {
           name: guessName(text || file?.name || ''),
@@ -228,10 +234,14 @@ async function submitText(raw, o = {}) {
           docs: keys,
         };
         renderBuild(t);
-      } else if (explicitEdit(text)) {
+      } else if (!file && parseNodeRename(text) && (!edit || /^(节点)?(名称|名字)$/.test(edit.key))) {
+        t.review=renameReview(text,owner,version,c);t.review.previous=draftFor(c,owner)?.id;
+        renderReview(t);
+      } else if (edit) {
         t.review = {
           api: 'version',
-          payload: { owner, version, ...explicitEdit(text) },
+          payload: { owner, version, ...edit },
+          previous:draftFor(c,owner)?.id,
           title: '核对实例变更',
           detail: text,
         };
@@ -240,18 +250,8 @@ async function submitText(raw, o = {}) {
         throw Error(
           '请使用“删除实例「名称」”“移除关系：起点 → 关系 → 终点”“合并「别名」到「名称」”或“设置「实例」的属性名为值”'
         );
-      } else if (isRename(text)) {
-        const m = text.match(
-          /(?:把|将)?[「“"]?(.+?)[」”"]?\s*(?:重命名为|改名为|更名为|改为|改成)\s*[「“"]?(.+?)[」”"]?[。！]?$/
-        );
-        if (!m) throw Error('请使用“把「原名称」改名为「新名称」”');
-        t.review = {
-          api: 'version',
-          payload: { operation: 'rename', owner, version, old: m[1].trim(), name: m[2].trim() },
-          title: '重命名实例',
-          detail: m[1] + ' → ' + m[2],
-        };
-        renderReview(t);
+      } else if (!file && isRename(text)) {
+        throw Error('请注明原名称和新名称，例如“把概念「设备」改名为「设施」”。');
       } else if (keys.length || text.replace(/^(?:补充|新增|添加|更新|修改)(?:当前)?本体$/, '').length > 3) {
         if (!keys.length) {
           keys.push(await textDoc(text, '对话补充'));
@@ -303,6 +303,7 @@ ACTIONS['commit-turn'] = (b) =>
   lockedButton(b, async () => {
     const t = turnFor(b),
       r = t.review;
+    if(r.payload.owner)return applyChatChange(t,'publish');
     const info = await api(r.api, { ...r.payload, selected: r.selected, requestId: t.id });
     t.done = {
       owner: info.id,
@@ -325,6 +326,9 @@ ACTIONS['commit-turn'] = (b) =>
     renderSide();
     renderTop();
   });
+for(const [action,mode] of [['apply-private','local'],['publish-private','publish-draft'],['exit-private','discard']]){
+  ACTIONS[action]=b=>lockedButton(b,()=>applyChatChange(turnFor(b),mode));
+}
 ACTIONS['discard-turn'] = async (b) => {
   const t = turnFor(b);
   delete t.review;
@@ -367,7 +371,10 @@ document.addEventListener('change', async (e) => {
   const c = chatOf(article.id),
     t = c.turns.find((t) => t.id === article.id);
   try {
-    if (el.name === 'fact')
+    if(el.name==='rename-target'){
+      const n=t.review.choices.find(x=>x.node===el.value);
+      Object.assign(t.review.payload,{node:n?.node,layer:n?.layer,old:n?.old||t.review.payload.old});
+    }else if (el.name === 'fact')
       t.review.selected = $$('input[name=fact]:checked', article).map((x) => Number(x.value));
     else if (el.name === 'build-doc')
       t.build.docs = $$('input[name=build-doc]:checked', article).map((x) => x.value);

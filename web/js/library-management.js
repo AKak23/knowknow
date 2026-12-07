@@ -75,3 +75,37 @@ document.addEventListener('submit',async e=>{
     if(STATE.view==='ontology')renderOntologyPage();else renderFilesPage();
   }catch(err){showError(err);}finally{submit.disabled=false;}
 });
+
+async function removeFile(id){
+  const doc=docById(id), impact=await api('file-impact',{id});
+  const owners=Object.entries(impact.owners), projects=PROJECTS.filter(p=>impact.projects.includes(p.id));
+  async function remove(){
+    await api('file-delete',{id,expected:impact});
+    if($('#dlg').open)$('#dlg').close();
+    await refresh();renderFilesPage();
+    toast('文件已删除'+(owners.length?'，已更新 '+owners.length+' 个本体':''));
+  }
+  if(!owners.length&&!projects.length&&!impact.drafts.length)return remove();
+  modal('删除文件',`<p>确认删除《${esc(doc.name)}》及其向量索引？</p>
+    ${projects.length?`<p>所属项目：${projects.map(p=>esc(p.name)).join('、')}</p>`:''}
+    ${owners.length?`<p>以下本体将移除该来源和仅由它支持的知识，并保存新版本。</p><ul>${owners.map(([key,v])=>`<li>${esc(ontNameOf(key))} · v${v} → v${v+1}</li>`).join('')}</ul>`:''}
+    ${impact.drafts.length?'<p>使用该文件的会话试用快照也会移除。</p>':''}<p class="muted sm">历史回答将标记原文件已删除。</p>
+    <div class="pacts"><button class="tbtn" data-act="dclose">取消</button><button class="tbtn destructive" id="delete-source-ok">确认删除文件</button></div>`);
+  $('#delete-source-ok').onclick=e=>lockedButton(e.currentTarget,remove).catch(showError);
+}
+async function removeChat(id){
+  const c=CHATS.find(c=>c.id===id);closeMenu();if(!c)return;
+  async function remove(){
+    if(STATE.busy&&STATE.chatId===id)stopRun();
+    await pendingWrites.get('chat/'+id)?.catch(()=>{});
+    await api('library-delete',{kind:'chat',id,revision:revisions.get('chat/'+id)||0});
+    CHATS=CHATS.filter(chat=>chat!==c);c.el?.remove();
+    if($('#dlg').open)$('#dlg').close();
+    if(STATE.chatId===id){STATE.busy=false;openChat((CHATS[0]||makeChat({scope:ont()?.id||null})).id);}
+    await refresh();calculateRuns();renderSide();toast('会话已删除');
+  }
+  const linked=c.scope || c.project || c.references?.length || c.turns.some(t=>ONTS.some(o=>o.id===t.done?.owner || o.id===t.review?.payload.owner));
+  if(!linked)return remove();
+  modal('删除会话',`<p>确认删除「${esc(c.title)}」及该会话的试用草稿？已发布的本体与文件仍可独立使用。</p><div class="pacts"><button class="tbtn" data-act="dclose">取消</button><button class="tbtn destructive" id="delete-chat-ok">确认删除会话</button></div>`);
+  $('#delete-chat-ok').onclick=e=>lockedButton(e.currentTarget,remove).catch(showError);
+}

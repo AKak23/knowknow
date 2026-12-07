@@ -100,7 +100,7 @@ def add_facts(g, rows):
             refs.append(row['chunk'])
 
 
-def material_change(db, body):
+def material_change(db, body, *, base=None, writer=publish):
     keys = list(dict.fromkeys(body['docs']))
     if not keys:
         raise ValueError('请至少选择一份材料')
@@ -113,7 +113,7 @@ def material_change(db, body):
         rows = [r for i,r in enumerate(rows) if i in selected]
     owner = body.get('owner')
     if owner:
-        info,g = published(db, owner)
+        info,g = base or published(db, owner)
         check_version(info,body.get('version'))
     else:
         name = body['name'].strip()
@@ -137,47 +137,41 @@ def material_change(db, body):
     g['docs'].extend(linked)
     diff=[['+','来源',d['name']] for d in docs if d['id'] in linked]
     diff.extend([['+','实例',str(len(g['instances'])-old[0])],['+','关系',str(len(g['edges'])-old[1])]])
-    return publish(db,info,g,'材料更新' if owner else '从材料构建',diff)
+    return writer(db,info,g,'材料更新' if owner else '从材料构建',diff)
 
 
-def edit(db, body):
-    info,g=published(db,body['owner'])
+def edit(db, body, *, base=None, writer=publish):
+    info,g=base or published(db,body['owner'])
     check_version(info,body['version'])
     kind=body['operation']
     if kind=='rollback':
         previous,g=published(db,info['id'],body['target'])
         title=f"回退至 v{previous['version']}"
     elif kind=='rename':
-        matches=[n for n in g['instances'] if n['name']==body['old']]
+        layer = body.get('layer','instances')
+        if layer not in ('instances','concepts'):
+            raise ValueError('请选择概念或实例')
+        nodes=g[layer]
+        matches=[n for n in nodes if n['name']==body['old'] and
+                 (not body.get('node') or n['id']==body['node'])]
+        if len(matches)!=1:
+            raise ValueError('无法唯一定位原节点，请重新选择')
+        node=matches[0]
         name=body['name'].strip()
-        if len(matches)!=1 or not name or len(name)>80 or any(n['name']==name for n in g['instances']):
-            raise ValueError('请确认原实例唯一，且新名称未被使用')
-        matches[0]['name']=name
+        if not 1<=len(name)<=80 or node['name']==name:
+            raise ValueError('请输入与原名不同的 1–80 字名称')
+        if any(n['name']==name and (layer=='concepts' or
+               n.get('concept',n['type'])==node.get('concept',node['type'])) for n in nodes):
+            raise ValueError('同一类型中已有此名称，请另选名称')
+        node['name']=name
         title=f"{body['old']} → {name}"
     elif kind in ('delete-node','delete-edge','merge','property'):
         from .instance_edits import apply
         title=apply(g,body)
     elif kind=='unlink':
         d=document(db,body['doc'])
-        if d['id'] not in g['docs']:
-            raise ValueError('文件未关联该本体')
-        g['docs'].remove(d['id'])
-        ids={c['id'] for c in d['chunks']}
-        for e in g['edges'][:]:
-            if ids.intersection(e.get('chunks', [])):
-                e['chunks']=[c for c in e['chunks'] if c not in ids]
-                if not e['chunks']:
-                    g['edges'].remove(e)
-        for record in g['instances']+g['concepts']+g['schema']:
-            if 'chunks' in record:
-                record['chunks']=[k for k in record['chunks'] if k not in ids]
-            for key,refs in list(record.get('propChunks',{}).items()):
-                remaining=[k for k in refs if k not in ids]
-                if remaining:
-                    record['propChunks'][key]=remaining
-                else:
-                    record['propChunks'].pop(key)
-                    record.get('props',{}).pop(key,None)
+        from .source_removal import unlink
+        unlink(g,d)
         title='移除来源《'+d['name']+'》'
     elif kind=='schema':
         cs,edges=body['concepts'],body['schema']
@@ -193,4 +187,4 @@ def edit(db, body):
         title=body.get('note') or '手动编辑本体结构'
     else:
         raise ValueError('未知版本操作')
-    return publish(db,info,g,title,body.get('diff') or [['~','本体',title]])
+    return writer(db,info,g,title,body.get('diff') or [['~','本体',title]])

@@ -33,9 +33,9 @@ def terms(text):
     return {t for p in pieces for t in ([p] if p.isascii() or len(p)<2 else [p[i:i+2] for i in range(len(p)-1)])}
 
 
-def search_one(db, owner, question, dense=None, weights=None):
+def search_one(db, owner, question, dense=None, weights=None, snapshot=None):
     dense = dense or {}
-    info,g = published(db,owner)
+    info,g = snapshot or published(db,owner)
     nodes={n['id']:n for n in g['instances']}
     chunks, sources, texts, paths = {}, {}, {}, {}
     for key in g['docs']:
@@ -142,7 +142,7 @@ def search_one(db, owner, question, dense=None, weights=None):
     return results, info
 
 
-def query(db, body):
+def query(db, body, snapshots=None):
     q=body['question'].strip()
     scopes=list(dict.fromkeys(body['scopes']))
     if not q or len(q)>3000 or not 1<=len(scopes)<=12:
@@ -154,13 +154,14 @@ def query(db, body):
     cfg = vector_index.config()
     notices = []
     for owner in scopes:
-        _,graph=published(db,owner)
+        snapshot=(snapshots or {}).get(owner) or published(db,owner)
+        _,graph=snapshot
         try:
             dense = vector_index.search(db,graph['docs'],q,cfg)
         except vector_index.VectorError as err:
             dense = {}
             notices.append(str(err))
-        hits,info=search_one(db,owner,q,dense,cfg['weights'])
+        hits,info=search_one(db,owner,q,dense,cfg['weights'],snapshot)
         model_graph |= info.get('engine')=='evidence_first'
         evidence_fields = []
         def add_field(node,kind,key,value,refs):
