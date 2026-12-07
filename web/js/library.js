@@ -17,12 +17,20 @@ function setView(v, opts = {}) {
 const ontSub = x => x.status === 'building' ? `构建中 · ${x.progress}%` : `v${x.id === 'o1' ? STATE.version : x.version} · ${x.instances} 实例 · ${x.relations} 关系`;
 function renderOntologyPage() {
   const o = ONTS.find(x => x.id === STATE.ontSel) || ONTS[0];
-  const list = ONTS.map(x => `<button class="orow${x.id === o.id ? ' on' : ''}" data-act="ont" data-id="${x.id}" data-orow="${x.id}">
+  if(!o){$('#pageView').innerHTML='<div class="empty"><p>暂无本体</p><button class="tbtn primary" data-act="automatic-upload">上传文档，自动构建</button></div>';return;}
+  STATE.ontSel=o.id;
+  const rowHTML = x => `<button class="orow${x.id === o.id ? ' on' : ''}" data-act="ont" data-id="${x.id}" data-orow="${x.id}">
     <span class="oic">${I('layers')}</span>
     <span class="ot"><b>${esc(x.name)}</b><small class="mono">${ontSub(x)}</small>${x.status === 'building' ? `<span class="bar"><i style="width:${x.progress}%"></i></span>` : ''}</span>
-    ${x.id === STATE.scope ? '<span class="chip lime sm">当前对话</span>' : x.fresh ? '<span class="chip sm cnew">新建</span>' : ''}</button>`).join('');
+    ${x.id === STATE.scope ? '<span class="chip lime sm">当前对话</span>' : x.fresh ? '<span class="chip sm cnew">新建</span>' : ''}</button>`;
   const detail = withDS(o.id, () => ontDetailHTML(o));
-  $('#pageView').innerHTML = `<div class="opage"><aside class="olist"><div class="search">${I('search', 's')}<input id="ontology-search" placeholder="搜索本体" aria-label="搜索本体"></div>${list}</aside><section class="odetail">${detail}</section></div>`;
+  $('#pageView').innerHTML = `<div class="opage"><aside class="olist"><div class="search">${I('search', 's')}<input id="ontology-search" value="${esc(ontologyFilter)}" placeholder="搜索本体" aria-label="搜索本体"></div><div id="ontology-tree">${ontologyGroups(rowHTML)}</div></aside><section class="odetail">${detail}</section></div>`;
+  const tree=$('#ontology-tree');
+  const bindGroups=()=>tree.querySelectorAll('details').forEach(el=>el.ontoggle=()=>{
+    if(!ontologyFilter){if(el.open)foldedGroups.delete(el.dataset.group);else foldedGroups.add(el.dataset.group);}
+  });
+  bindGroups();
+  $('#ontology-search').oninput=e=>{ontologyFilter=e.target.value;tree.innerHTML=ontologyGroups(rowHTML);bindGroups();};
   if (DATASETS[o.id] && o.status !== 'building') withDraft(o.id, () => { renderMiniSchema($('#mini')); if (STATE.conceptSel) miniFocus(STATE.conceptSel); });
 }
 function ontDetailHTML(o) {
@@ -31,6 +39,7 @@ function ontDetailHTML(o) {
   const ra = INSTANCES.filter(i => i.type === 'rule').length, ac = INSTANCES.filter(i => i.type === 'action').length;
   const tabs = [['concepts', '概念', workingConcepts(o.id).length], ['relations','关系',workingSchema(o.id).schema.length], ['instances', '实例', o.instances], ['versions', '版本', vers.length], ['sources', '来源文件', o.docs]];
   return `<div class="ohead"><h2>${esc(o.name)}</h2><span class="chip mono">v${ver}</span>${o.id === STATE.scope ? '<span class="chip lime sm">当前对话使用</span>' : ''}<div class="grow"></div>
+      <button class="tbtn sm" data-act="ontology-name" data-id="${o.id}">改名</button><button class="tbtn sm" data-act="ont-projects" data-id="${o.id}">项目归属</button><button class="tbtn sm destructive" data-act="remove-ontology" data-id="${o.id}">删除本体</button>
       ${o.id === STATE.scope ? '' : `<button class="tbtn" data-act="use-ont" data-id="${o.id}">${I('chat', 's')}用它提问</button>`}
       <button class="tbtn" data-act="browse" data-o="${o.id}">${I('scan', 's')}在画布中查看</button>
       <button class="tbtn" data-act="ont-agent" data-agent="update" data-id="${o.id}">${agentAv(AGENT('update'), 'xs')}更新</button>
@@ -81,13 +90,13 @@ function libraryToolbar() {
 }
 function projectCard(p) {
   const docs=DOCS.filter(d=>projectIds(d).includes(p.id));
-  const onts=[...new Set(docs.flatMap(d=>d.onts))];
+  const onts=ONTS.filter(o=>ontologyProjects(o).includes(p.id)).map(o=>o.id);
   const shared=docs.filter(d=>projectIds(d).length>1).length;
   return `<article class="project-card">
     <header><span class="project-icon">${I('folder')}</span><h3><button data-act="lib-project" data-id="${esc(p.id)}">${esc(p.name)}</button></h3></header>
     <div class="project-stats"><div><b>${docs.length}</b><span>份文件</span></div><div><b>${onts.length}</b><span>个关联本体</span></div><div><b>${shared}</b><span>份跨项目文件</span></div></div>
     <div class="project-onts">${onts.length?onts.map(id=>`<span class="chip sm">${I('layers','s')}${esc(ontNameOf(id))}</span>`).join(''):'<span class="muted sm">暂无关联本体</span>'}</div>
-    <footer><button class="tbtn sm" data-act="lib-project" data-id="${esc(p.id)}">进入项目库${I('right','s')}</button><button class="tbtn ghost sm" data-act="project-add" data-id="${esc(p.id)}">${I('plus','s')}添加文件</button></footer>
+    <footer><button class="tbtn sm" data-act="lib-project" data-id="${esc(p.id)}">进入项目库${I('right','s')}</button><button class="tbtn ghost sm" data-act="project-add" data-id="${esc(p.id)}">${I('plus','s')}添加文件</button><button class="tbtn ghost sm destructive" data-act="remove-project" data-id="${esc(p.id)}">删除项目库</button></footer>
   </article>`;
 }
 function projectResults() {
@@ -134,14 +143,14 @@ function renderFilesPage(chunk) {
   STATE.fileSel=sel?.id;
   const projects = [['all','全部项目'],...PROJECTS.map(p=>[p.id,p.name]),['none','未归属项目']];
   $('#pageView').innerHTML=`<div class="fpage library"><section class="flist">${libraryToolbar()}
-    ${byProject?`<div class="project-location"><button class="link" data-act="lib-view" data-id="projects">${I('left','s')}项目库</button><h2>${esc(PROJECTS.find(p=>p.id===library.project).name)}</h2><button class="tbtn sm" data-act="project-add" data-id="${esc(library.project)}">${I('plus','s')}添加文件</button></div>`:''}
+    ${byProject?`<div class="project-location"><button class="link" data-act="lib-view" data-id="projects">${I('left','s')}项目库</button><h2>${esc(PROJECTS.find(p=>p.id===library.project).name)}</h2><button class="tbtn sm" data-act="project-add" data-id="${esc(library.project)}">${I('plus','s')}添加文件</button><button class="tbtn ghost sm destructive" data-act="remove-project" data-id="${esc(library.project)}">删除项目库</button></div>`:''}
     ${byProject?projectTabs():''}<div class="ftool lib-filters"><div class="search">${I('search','s')}<input id="fq" aria-label="搜索文件" placeholder="搜索文件名" value="${esc(STATE.fileQuery)}"></div>
     ${byProject?'':`<select id="lib-project" aria-label="按项目筛选">${options(projects,library.project)}</select>`}
     <select id="lib-ontology" aria-label="按本体筛选">${options([['all','全部本体'],...ONTS.map(o=>[o.id,o.name]),['none','未关联本体']],library.ontology)}</select>
     <select id="lib-status" aria-label="按状态筛选">${options([['all','全部状态'],...Object.entries(libStatus)],STATE.fileFilter)}</select></div>
     <div class="lib-count">${byProject?'项目文件':'文件清单'}<span class="mono">${rows.length} 份文件</span></div>
     <div class="ftable" role="listbox" aria-label="文件"><div class="fhead"><span>文件</span><span>关联本体</span><span>所属项目</span><span>状态</span></div>
-    ${rows.map(d=>`<button class="frow${sel===d?' on':''}" role="option" data-act="file" data-id="${esc(d.id)}" aria-selected="${sel===d}"><span class="fname"><span class="kind mono k-${esc(d.kind.toLowerCase())}">${esc(d.kind)}</span><span class="ell"><b title="${esc(d.name)}">${esc(d.name)}</b><small class="mono">${esc(d.size)} · ${d.chunkCount} 片段 · ${d.entities} 实体</small></span></span><span class="fonts">${d.onts.map(id=>`<span class="chip sm">${esc(ontNameOf(id))}</span>`).join('')||'<span class="muted sm">未关联</span>'}</span><span class="fonts">${projectTags(d)}</span><span class="fst ${d.status==='ready'?'ok':''}"><i></i>${d.status==='parsing'?d.progress+'%':libStatus[d.status]}</span></button>`).join('')||'<p class="empty inline">没有匹配的文件</p>'}
+    ${rows.map(d=>`<div tabindex="0" class="frow${sel===d?' on':''}" role="option" data-act="file" data-id="${esc(d.id)}" aria-selected="${sel===d}"><span class="fname"><span class="kind mono k-${esc(d.kind.toLowerCase())}">${esc(d.kind)}</span><span class="ell"><b title="${esc(d.name)}">${esc(d.name)}</b><small class="mono">${esc(d.size)} · ${d.chunkCount} 片段 · ${d.entities} 实体</small></span></span><span class="fonts">${d.onts.map(id=>`<span class="chip sm">${esc(ontNameOf(id))}</span>`).join('')||'<span class="muted sm">未关联</span>'}</span><button class="fonts project-picker" data-act="row-projects" data-id="${esc(d.id)}" aria-label="修改${esc(d.name)}的所属项目" aria-haspopup="dialog">${projectTags(d)}${I('down','s')}</button><span class="fst ${d.status==='ready'?'ok':''}"><i></i>${d.status==='parsing'?d.progress+'%':libStatus[d.status]}</span></div>`).join('')||'<p class="empty inline">没有匹配的文件</p>'}
     </div></section><aside class="fdetail" aria-label="文件详情">${sel?fileDetail(sel,chunk):'<div class="empty inline">当前筛选下没有文件</div>'}</aside></div>`;
   if (!chunk) return;
   const el = $(`.chunk[data-c="${CSS.escape(chunk)}"]`);

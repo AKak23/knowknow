@@ -211,7 +211,8 @@ function switchHomeMode(m) {
     c.previousScope = c.scope; c.scope = null; c.references = []; STATE.attachMode = 'new';
     if (STATE.panel) closePanel();
   } else {
-    c.scope = c.previousScope || 'o1'; STATE.attachMode = 'merge'; switchDS(c.scope);
+    if(!ONTS.length){toast('请先构建本体');return;}
+    c.scope = ONTS.some(o=>o.id===c.previousScope)?c.previousScope:ont().id; STATE.attachMode = 'merge'; switchDS(c.scope);
   }
   STATE.scope = c.scope; STATE.homeMode = m;
   setAgent(m === 'build' ? 'build' : null); closeMention(); refreshScopeLabels(); renderAttach(); renderTop();

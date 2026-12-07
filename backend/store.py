@@ -49,7 +49,7 @@ def init(path):
             'CREATE TABLE IF NOT EXISTS records(kind TEXT,id TEXT,rev INTEGER NOT NULL,data TEXT NOT NULL,PRIMARY KEY(kind,id))',
         ]:
             db.execute(ddl)
-        if db.execute('SELECT 1 FROM versions LIMIT 1').fetchone():
+        if db.execute('SELECT 1 FROM versions LIMIT 1').fetchone() or db.execute("SELECT 1 FROM records WHERE kind='deleted-ontology' LIMIT 1").fetchone():
             return
         for d in SEED['docs']:
             if d['chunks']:
@@ -79,12 +79,14 @@ def check_version(info, expected):
         raise Conflict('本体版本已更新，请刷新后核对最新版本')
 
 
-def publish(db, info, graph, title, diff, version=None):
+def publish(db, info, graph, title, diff, version=None, operation=None):
     v = version if version is not None else info['version']+1
     stamp = now()
     info = dict(info, version=v, updated=stamp, concepts=len(graph['concepts']), instances=len(graph['instances']),
                 relations=len(graph['edges']), docs=len(graph['docs']), status='ready')
     entry = dict(v=v, at=stamp, by='本地工作台', via='本地版本库', title=title, diff=diff)
+    if operation:
+        entry['operation']=operation
     db.execute('INSERT INTO versions VALUES(?,?,?,?,?)', (info['id'], v, dumps(info), dumps(graph), dumps(entry)))
     return info
 
@@ -97,6 +99,22 @@ def document(db, key):
 
 
 def record(db, kind, key, revision, data):
+    if kind=='project' and db.execute("SELECT 1 FROM records WHERE kind='deleted-project' AND id=?",(key,)).fetchone():
+        raise Conflict('项目已删除')
+    if kind in ('membership','ontology-projects'):
+        if kind=='membership':
+            document(db,key)
+        else:
+            published(db,key)
+        if not (kind=='ontology-projects' and data is None):
+            if not isinstance(data,list) or any(not isinstance(p,str) for p in data):
+                raise ValueError('项目归属格式错误')
+            projects={r[0] for r in db.execute("SELECT id FROM records WHERE kind='project'")}
+            if not projects.issuperset(data):
+                raise Conflict('项目已变更，请刷新')
+    if kind in ('chat','wiki') and data.get('project') and not db.execute(
+            "SELECT 1 FROM records WHERE kind='project' AND id=?",(data['project'],)).fetchone():
+        raise Conflict('项目已变更，请刷新')
     row = db.execute('SELECT rev FROM records WHERE kind=? AND id=?', (kind,key)).fetchone()
     current = row[0] if row else 0
     if current != revision:

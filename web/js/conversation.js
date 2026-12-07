@@ -204,7 +204,7 @@ function ensureChatEl(c) {
   return c.el;
 }
 function makeChat(o = {}) {
-  const c = { id: o.id || 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), title: o.title || '新对话', when: o.when || '刚刚', project: o.project || null, scope: o.scope || STATE.scope || 'o1', turns: [], el: null, ...o };
+  const c = { id: o.id || 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), title: o.title || '新对话', when: o.when || '刚刚', project: o.project || null, scope: o.scope || STATE.scope || ont()?.id || null, turns: [], el: null, ...o };
   CHATS.unshift(c);
   return c;
 }
@@ -248,7 +248,7 @@ function newChat(project = null, opts = {}) {
   let c;
   if (cur && !cur.turns.length && !cur.seed && !cur.job) { c = cur; if (project !== undefined) c.project = project; c.scope = STATE.scope; }
   else c = makeChat({ project, scope: opts.scope || STATE.scope });
-  c.scope = opts.mode === 'build' ? null : opts.scope || c.scope || 'o1';
+  c.scope = opts.mode === 'build' ? null : opts.scope || c.scope || ont()?.id || null;
   c.references = [];
   openChat(c.id, { ...opts, mode: opts.mode });
   saveOrg();
@@ -304,10 +304,13 @@ function projectDialog(chatId) {
     <div class="pacts"><button class="tbtn primary" data-act="proj-create" data-chat="${chatId || ''}">${I('check', 's')}创建</button><button class="tbtn ghost" data-act="dclose">取消</button></div>`);
   setTimeout(() => $('#pname')?.focus(), 30);
 }
-function createProject(chatId) {
+async function createProject(chatId) {
   const name = $('#pname').value.trim();
   if (!name || PROJECTS.some(p=>p.name===name)) { const field=$('#pname'); field.setCustomValidity(name?'同名项目已存在':'请输入项目名称'); field.reportValidity(); field.oninput=()=>field.setCustomValidity(''); return; }
   const p = { id: 'p' + Date.now().toString(36), name, open: true };
+  const submit=$('[data-act="proj-create"]');
+  submit.disabled=true;
+  try { await persist('project',p.id,p); } finally { submit.disabled=false; }
   PROJECTS.push(p);
   $('#dlg').close();
   if (STATE.view === 'files') { library.project=p.id; library.view='projects'; STATE.fileQuery=''; STATE.fileFilter='all'; library.ontology='all'; renderFilesPage(); }

@@ -118,7 +118,7 @@ class Jobs:
 
     def status(self,token):
         state=job_status(self.path,token)
-        if state['status']=='FAILED' and self.use_demos:
+        if state['status']=='FAILED' and self.use_demos and not state.get('deleted'):
             from .demo_support import build_backup
             with store.connection(self.path,True) as db:
                 request=json.loads(db.execute('SELECT request FROM model_jobs WHERE token=?',(token,)).fetchone()[0])

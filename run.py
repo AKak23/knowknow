@@ -9,7 +9,7 @@ import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote, unquote, urlsplit
-from backend import store, documents, ontology, retrieval, ontology_service, native_build, vector_index, wiki_library
+from backend import store, documents, ontology, retrieval, ontology_service, native_build, vector_index, wiki_library, library_management
 
 WEB=store.ROOT/'web'
 FILE_LIMIT=16*1024**2
@@ -140,12 +140,18 @@ class Handler(BaseHTTPRequestHandler):
                         if prior['body']!=store.dumps(data):
                             raise store.Conflict('同一次提交已使用不同内容保存')
                         result=json.loads(prior['result'])
+                        if db.execute("SELECT 1 FROM records WHERE kind='deleted-ontology' AND id=?",(result.get('id'),)).fetchone():
+                            raise store.Conflict('该提交创建或更新的本体已删除')
                     else:
                         result=action(db,data)
                         if key:
                             db.execute('INSERT INTO requests VALUES(?,?,?)',(key,store.dumps(data),store.dumps(result)))
+                elif post and path=='/api/library-delete':
+                    result=library_management.delete(db,data['kind'],data['id'],data['revision'])
+                elif post and path=='/api/ontology-name':
+                    result=library_management.rename(db,data)
                 elif post and path=='/api/record':
-                    if data['kind'] not in ('chat','project','agent','membership','wiki') or not re.fullmatch(r'[A-Za-z0-9_-]{1,100}',data['id']):
+                    if data['kind'] not in ('chat','project','agent','membership','wiki','ontology-projects') or not re.fullmatch(r'[A-Za-z0-9_-]{1,100}',data['id']):
                         raise ValueError('无效记录')
                     result={'rev':store.record(db,data['kind'],data['id'],data['rev'],data['data'])}
                 else:

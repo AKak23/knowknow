@@ -1,4 +1,9 @@
 const ACTIONS = {
+  'row-projects':fileProjectMenu,'row-project-save':saveRowProjects,'row-project-close':closeMenu,
+  'ontology-name':b=>renameOntology(ONTS.find(o=>o.id===b.dataset.id)),
+  'ont-projects':b=>ontologyMetadata(ONTS.find(o=>o.id===b.dataset.id)),
+  'remove-project':b=>confirmRemoval('project',b.dataset.id),'remove-ontology':b=>confirmRemoval('ontology',b.dataset.id),
+  'history-source':b=>{STATE.citationQuote={id:b.dataset.c,text:b.dataset.quote};setView('files',{doc:b.dataset.id,chunk:b.dataset.c});},
   'file-read': openFullText,
   'reindex': reindexDoc,
   'wiki-edit': b=>editWiki(b.dataset.id),
@@ -183,7 +188,7 @@ function init() {
   STATE.fast = qs.has('fast');
   renderTop(); buildChat(); renderAttach();
   restoreThreads();
-  const first = makeChat({scope:'o1'});
+  const first = makeChat({scope:ont()?.id||null});
   openChat(first.id,{noFocus:true});
   document.addEventListener('click', onClick);
   document.addEventListener('keydown', onMentionKey, true);
@@ -191,10 +196,6 @@ function init() {
   document.addEventListener('input', e => {
     const t = e.target;
     if (t.id === 'q') { autosize(); updateMention(); }
-    if (t.id === 'ontology-search') {
-      const needle=t.value.trim().toLowerCase();
-      $$('.orow').forEach(row=>{row.hidden=!ontNameOf(row.dataset.id).toLowerCase().includes(needle);});
-    }
     if (t.id === 'project-query') { library.projectQuery=t.value; $('.project-grid').innerHTML=projectResults(); }
     if (t.id === 'fq') { STATE.fileQuery = t.value; const pos = t.selectionStart; renderFilesPage(); const f = $('#fq'); f.focus(); f.setSelectionRange(pos, pos); }
   });

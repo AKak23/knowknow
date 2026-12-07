@@ -19,7 +19,7 @@ function renderTurn(t) {
   if (t.answer) return renderAnswer(t);
   if (t.done) {
     bodyOf(t).innerHTML = `<p class="lead">${esc(t.done.title)}</p>${
-      t.done.owner
+      ONTS.some(o=>o.id===t.done.owner)
         ? `<div class="pacts"><button class="tbtn" data-act="view" data-v="ontology" data-o="${t.done.owner}">查看本体</button><button class="tbtn primary" data-act="use-ont" data-id="${t.done.owner}">用它提问</button></div>`
         : ''
     }`;

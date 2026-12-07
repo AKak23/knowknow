@@ -40,16 +40,23 @@ def install(path):
     with store.connection(path, True) as db:
         db.executemany('INSERT OR IGNORE INTO docs VALUES(?,?,?)', files)
         for row in versions:
+            if db.execute("SELECT 1 FROM records WHERE kind='deleted-ontology' AND id=?",(row[0],)).fetchone():
+                continue
             db.execute('INSERT OR IGNORE INTO versions VALUES(?,?,?,?,?)',row)
         db.executemany('INSERT OR IGNORE INTO records VALUES(?,?,?,?)', chats)
+
+
+def graph_version(db,owner):
+    return db.execute("""SELECT MAX(v) FROM versions WHERE owner=?
+                         AND COALESCE(json_extract(entry,'$.operation'),'')!='rename-ontology'""",(owner,)).fetchone()[0]
 
 
 def reviewed(db, owner):
     for row in snapshot()[0]:
         if row[0] == owner:
-            current = db.execute('SELECT v,graph FROM versions WHERE owner=? ORDER BY v DESC LIMIT 1',(owner,)).fetchone()
-            if current and tuple(current) == (row[1],row[3]):
-                return json.loads(row[2])
+            current = db.execute('SELECT info,graph FROM versions WHERE owner=? ORDER BY v DESC LIMIT 1',(owner,)).fetchone()
+            if current and current[1]==row[3] and graph_version(db,owner)==row[1]:
+                return json.loads(current[0])
     return None
 
 
@@ -59,7 +66,7 @@ def reference_owner(db, owner, info, graph):
         return owner if reviewed(db, owner) else None
     # Rebuilt demo material has fresh node and chunk IDs. Only the first
     # native publication is eligible; later edits require separate review.
-    if info.get('engine') == 'evidence_first' and info['version'] == 1:
+    if info.get('engine') == 'evidence_first' and graph_version(db,owner) == 1:
         signature = fingerprints(db, graph['docs'])
         return next((oid for oid, value in signatures.items() if value == signature), None)
     return None
@@ -104,8 +111,8 @@ def answer_backup(db, question, result):
         for turn in chat['turns']:
             cached = turn.get('answer',{})
             if normalize(turn['q']) != normalize(question) or not cached.get('claims'): continue
-            if ref == owner and cached['versions'] == result['versions']:
-                return cached
+            if ref == owner and cached['versions'].get(owner)==graph_version(db,owner):
+                return dict(cached,versions=result['versions'])
             if ref != owner:
                 return remap_claims(db, graph, result, cached)
     return None

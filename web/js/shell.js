@@ -102,7 +102,7 @@ const I = (n, c = '') => `<svg class="ico ${c}" viewBox="0 0 24 24" aria-hidden=
 const MARK = (c = '') => `<svg class="mark ${c}" viewBox="0 0 24 24" aria-hidden="true"><path class="m1" d="M7.5 3.5h13l-3.5 5.5H4z"/><path class="m2" d="M7.5 14.5h13l-3.5 5.5H4z"/><path class="m3" d="M12.2 9v5.5"/><circle class="m4" cx="12.2" cy="9" r="1.6"/><circle class="m4" cx="12.2" cy="14.5" r="1.6"/></svg>`;
 function toast(msg) { const t = $('#toast'); t.innerHTML = msg; t.classList.add('on'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('on'), 2600); }
 function announce(msg) { $('#live').textContent = msg; }
-const ont = () => ONTS.find(o => o.id === 'o1');
+const ont = () => ONTS.find(o => o.id === 'o1') || ONTS[0];
 const curOnt = () => ONTS.find(o => o.id === STATE.scope) || ont();
 function scopeText(id = STATE.scope) {
   if (!id) return '';
@@ -205,10 +205,11 @@ function strataSVG(cls = '') {
 }
 /* Hovering a sample question previews the subgraph its answer would use. */
 function homeQuestions() {
+  if(!ONTS.length)return [];
   return chatScopes().length > 1 ? [{ q: COMPARE_QUESTION, tag: '跨本体对比' }] : demoQuestions[STATE.scope] || SAMPLE_QS[STATE.scope] || [{q: (DATASETS[STATE.scope]?.instances[0]?.name || curOnt().name) + ' 有哪些相关记录？',tag:'本体检索'}];
 }
 function homeHTML() {
-  const o = curOnt(), build = STATE.homeMode === 'build';
+  const o = curOnt(), build = !o || STATE.homeMode === 'build';
   const refs = chatScopes();
   const qs = homeQuestions();
   return `<div class="home-in${build ? ' is-build' : ''}">
@@ -255,7 +256,7 @@ function composerHTML() {
 }
 function suggestedQuestion() {
   if (STATE.turns.length || STATE.homeMode !== 'ask' || !STATE.scope || STATE.attach || (STATE.agent && agentBase(STATE.agent) !== 'qa')) return '';
-  return homeQuestions()[0].q;
+  return homeQuestions()[0]?.q || '';
 }
 function acceptQuestion() {
   const q = $('#q'), suggestion = suggestedQuestion();

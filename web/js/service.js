@@ -100,7 +100,7 @@ function calculateRuns() {
     }
 }
 let demoQuestions = {};
-async function refresh(initial = false) {
+async function refresh(initial = false, deletedProject = null) {
   const data = await api('catalog');
   serviceBuild = data.serviceBuild;
   modelBuild = data.modelBuild;
@@ -112,14 +112,34 @@ async function refresh(initial = false) {
   Object.keys(DATASETS).forEach((k) => delete DATASETS[k]);
   Object.assign(DATASETS, data.graphs);
   Object.assign(VERSIONS_BY, data.versions);
-  STATE.version = ont().version;
+  STATE.version = ont()?.version || 0;
+  ontologyMemberships.clear();library.memberships={};
+  for(const row of data.records){
+    if(row.kind==='membership')library.memberships[row.id]=row.data;
+    if(row.kind==='ontology-projects')ontologyMemberships.set(row.id,row.data);
+    if(['membership','ontology-projects'].includes(row.kind)){
+      revisions.set(row.kind+'/'+row.id,row.rev);
+      savedRecords.set(row.kind+'/'+row.id,JSON.stringify(row.data));
+    }
+  }
+  if(deletedProject)for(const row of data.records.filter(r=>r.kind==='chat')){
+    const c=CHATS.find(c=>c.id===row.id && c.project===deletedProject);
+    if(c){c.project=null;revisions.set('chat/'+row.id,row.rev);savedRecords.set('chat/'+row.id,JSON.stringify(row.data));}
+  }
   indexChunks();
   if (initial) loadRecords(data.records);
   for (const o of ONTS) {
     if (!(o.id in SAMPLE_QS) && o.id === 'o2')
       SAMPLE_QS[o.id] = [{ q: '接入勘查需要核对哪些资源？', tag: '资源核查' }];
   }
-  const key = scopeKey(active.split('+').filter((k) => DATASETS[k]));
+  for(const c of CHATS){
+    if(c.scope&&!data.graphs[c.scope])c.scope=null;
+    c.references=(c.references||[]).filter(id=>data.graphs[id]);
+  }
+  if(STATE.scope&&!data.graphs[STATE.scope])STATE.scope=null;
+  if(!STATE.scope)STATE.homeMode='build';
+  const remaining=active.split('+').filter(k=>data.graphs[k]);
+  const key=scopeKey(remaining.length?remaining:ONTS.slice(0,1).map(o=>o.id));
   if (graph) {
     CUR_DS = null;
     switchDS(key);
@@ -138,7 +158,7 @@ function restoreThreads() {
   for (const c of CHATS) {
     ensureChatEl(c).hidden = true;
     for (const t of c.turns) {
-      if (t.ds?.includes('+')) scopeKey(t.ds.split('+'));
+      if (t.ds?.includes('+') && t.ds.split('+').every(k=>DATASETS[k])) scopeKey(t.ds.split('+'));
       mountTurn(c, t);
       renderTurn(t);
     }
@@ -200,7 +220,9 @@ function takeFile(f) {
   renderAttach();
   $('#q').focus();
 }
+function hasDeletedScope(t){return t.ds?.split('+').some(id=>!DATASETS[id]);}
 function prepareAnswer(t) {
+  if(hasDeletedScope(t)){t.A={paths:[],chunks:t.answer.results.map(r=>r.chunk)};return;}
   const paths = [],
     chunks = [],
     graph = DATASETS[t.ds] || DATASETS[scopeKey(t.ds.split('+'))];
@@ -218,6 +240,14 @@ function renderAnswer(t) {
   prepareAnswer(t);
   const body = $('#' + t.id + ' .abody');
   const { results: rows, fields = [], claims = [] } = t.answer;
+  if(hasDeletedScope(t)){
+    const proof=(id,quote)=>{const r=rows.find(row=>row.chunk===id);return r?`<button class="link" data-act="history-source" data-id="${esc(r.doc)}" data-c="${esc(id)}" data-quote="${esc(quote||'')}">查看原文</button>`:'';};
+    body.innerHTML='<p class="muted sm">历史回答 · 所引用的本体已删除</p>'+
+      (t.answer.summary?`<p>${esc(t.answer.summary)}</p>`:'')+
+      fields.map(f=>`<p>${esc(f.name)} · ${esc(f.key)} · ${esc(f.value)} ${(f.chunks||[]).map(k=>proof(k,'')).join(' ')}</p>`).join('')+
+      (claims.length?claims.map(c=>`<p>${esc(c.text)} ${proof(c.source,c.quote)}</p>`):rows.map(r=>`<p>${esc(r.excerpt)} ${proof(r.chunk,r.excerpt)}</p>`)).join('');
+    return;
+  }
   const versions = Object.entries(t.answer.versions)
     .map(([id, v]) => ontNameOf(id) + ' v' + v)
     .join(' · ');
