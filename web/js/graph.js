@@ -63,6 +63,7 @@ const hexA = (hex, a) => { const n = parseInt(hex.slice(1), 16); return `rgba(${
 const mctx = document.createElement('canvas').getContext('2d');
 function textW(t, size = 12, weight = 500, fam = FONT) { mctx.font = `${weight} ${size}px ${fam}`; return mctx.measureText(t).width; }
 function nodeSize(m) {
+  if (m.compact) return {w: 18, h: 18};
   if (m.kind === 'concept') return { w: Math.ceil(Math.max(textW(m.label || m.name, 13, 600), textW('概念 · 00 实例', 10, 400, MONO)) + 40), h: 38 };
   const sh = TYPES[m.et || m.type].shape;
   return { w: Math.ceil(textW(m.label || m.name, 12, 500) + (sh ? 40 : 31)), h: 25 };
@@ -114,6 +115,7 @@ function nodeLook(m, look) {
     L.label.fill = '#F8FAFC';
     L.sub.fill = '#D5DFE4';
   }
+  if (m.compact) { L.box.fill = L.dot.fill; L.box.stroke = c; }
   return L;
 }
 function edgeLook(m, look) {
@@ -157,6 +159,12 @@ function registerShapes() {
       const { w, h } = nodeSize(cfg), concept = cfg.kind === 'concept', c = TYPES[cfg.et].color, sh = TYPES[cfg.et].shape;
       const r = concept ? 5 : h / 2;
       let box;
+      if (cfg.compact) {
+        const geometry = sh ? {path: glyphPath(sh, 0, 0, 9)} : {x: 0, y: 0, r: 8};
+        box = group.addShape(sh ? 'path' : 'circle', {attrs: {...geometry, cursor: 'pointer'}, name: 'box', draggable: true});
+        applyAttrs(group, nodeLook(cfg, cfg.look || 'base'), 0);
+        return box;
+      }
       if (sh && !concept) {
         group.addShape('path', { attrs: { path: shapePath(sh, w, h, 4), stroke: LIME, lineWidth: 1, fill: 'rgba(0,0,0,0)', opacity: 0 }, name: 'halo', capture: false });
         box = group.addShape('path', { attrs: { path: shapePath(sh, w, h), fill: '#0F1318', stroke: c, lineWidth: 1, cursor: 'pointer' }, name: 'box', draggable: true });
@@ -237,6 +245,13 @@ function graphData() {
   const nodes = [], edges = [];
   Object.keys(N).forEach(id => { if (!N[id].proposed || STATE.committed.has(id)) nodes.push(nodeModel(id)); });
   Object.keys(E).forEach(id => { if (!E[id].proposed || STATE.committed.has(id)) edges.push(edgeModel(id)); });
+  const counts = new Map();
+  for (const n of nodes) {
+    if (n.kind !== 'inst') continue;
+    const owner = N[n.id].owner || CUR_DS;
+    counts.set(owner, (counts.get(owner) || 0) + 1);
+  }
+  for (const n of nodes) n.compact = n.kind === 'inst' && counts.get(N[n.id].owner || CUR_DS) > 35;
   nodes.filter(n => n.kind === 'inst').forEach(n => edges.push({ id: 'm_' + n.id, source: n.id, target: conceptOf(N[n.id]), type: 'kn-edge', map: true, look: 'off' }));
   return { nodes, edges };
 }
@@ -305,9 +320,9 @@ function initGraph() {
       if (v >= -.10 && v <= 1.05 && p.x >= left - 8 && p.x <= left + GEO.W + 8) return focusPlane(owner, layer);
     }
   });
-  graph.on('node:mouseenter', e => { const g = e.item.getContainer(), b = g.find(s => s.get('name') === 'box'); if (b) b.attr('lineWidth', 2); showTip(e.item.getID(), e.clientX, e.clientY); });
+  graph.on('node:mouseenter', e => { const g = e.item.getContainer(), b = g.find(s => s.get('name') === 'box'); if (b) { b.attr('lineWidth', 2); if (e.item.getModel().compact) b.setMatrix([1.5,0,0,0,1.5,0,0,0,1]); } showTip(e.item.getID(), e.clientX, e.clientY); });
   graph.on('node:mousemove', e => moveTip(e.clientX, e.clientY));
-  graph.on('node:mouseleave', e => { const m = e.item.getModel(); applyAttrs(e.item.getContainer(), { box: { lineWidth: nodeLook(m, m.look).box.lineWidth } }, 0); hideTip(); });
+  graph.on('node:mouseleave', e => { const m = e.item.getModel(); if (m.compact) e.item.getKeyShape().resetMatrix(); applyAttrs(e.item.getContainer(), { box: { lineWidth: nodeLook(m, m.look).box.lineWidth } }, 0); hideTip(); });
   graph.on('edge:mouseenter', e => { const m = e.item.getModel(); if (m.map) return; const l = e.item.getContainer().find(s => s.get('name') === 'line'); l && l.attr('lineWidth', 2.2); });
   graph.on('edge:mouseleave', e => { const m = e.item.getModel(); if (m.map) return; applyAttrs(e.item.getContainer(), { line: { lineWidth: edgeLook(m, m.look).line.lineWidth } }, 0); });
   graph.on('viewportchange', () => { positionOverlay(); updateZoomReadout(); });

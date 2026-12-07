@@ -44,7 +44,11 @@ const ACTIONS = {
   prefill: b => prefill(b),
   new: () => newChat(),
   view: b => { closeMenu(); setView(b.dataset.v, { o: b.dataset.o, tab: b.dataset.tab, id: b.dataset.id }); },
-  fold: () => { const a = $('#app'); a.classList.toggle('mini'); a.classList.remove('auto-mini'); setTimeout(() => graph && STATE.panel && positionOverlay(), 260); },
+  fold: () => { const a = $('#app');
+    if (matchMedia('(max-width:720px)').matches) {
+      a.classList.remove('mini','auto-mini'); a.classList.toggle('side-open'); return;
+    }
+    a.classList.toggle('mini'); a.classList.remove('auto-mini'); setTimeout(() => graph && STATE.panel && positionOverlay(), 260); },
   reduce: () => { STATE.reduce = !STATE.reduce; localStorage.setItem('knowknow1205.reduce', STATE.reduce ? '1' : '0'); document.body.classList.toggle('reduce', STATE.reduce); renderSide(); toast(STATE.reduce ? '已减少动态效果：定位会直接切换到最终高亮状态' : '已恢复动态效果'); },
   keys: () => keysDialog(),
   dclose: () => $('#dlg').close(),
@@ -121,6 +125,11 @@ const ACTIONS = {
 };
 let layerClickTimer;
 function onClick(e) {
+  const app = $('#app');
+  if (app.classList.contains('side-open') && !e.target.closest('#dlg, #menu, [data-act=fold]') &&
+      (!e.target.closest('#side') || e.target.closest('[data-act=chat], [data-act=view], [data-act=new]'))) {
+    app.classList.remove('side-open');
+  }
   const b = e.target.closest('[data-act]');
   if (!$('#menu').hidden && !e.target.closest('#menu')) closeMenu();
   if (STATE.mention && !e.target.closest('#mention') && e.target.id !== 'q') closeMention();

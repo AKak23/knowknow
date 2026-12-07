@@ -245,9 +245,9 @@ function renderAnswer(t) {
   if(hasDeletedScope(t)){
     const proof=(id,quote)=>{const r=rows.find(row=>row.chunk===id);return !CHUNKS[id]?'原文件已删除':r?`<button class="link" data-act="history-source" data-id="${esc(r.doc)}" data-c="${esc(id)}" data-quote="${esc(quote||'')}">查看原文</button>`:'';};
     body.innerHTML='<p class="muted sm">历史回答 · 当时使用的图谱版本已不可用</p>'+
-      (t.answer.summary?`<p>${esc(t.answer.summary)}</p>`:'')+
-      fields.map(f=>`<p>${esc(f.name)} · ${esc(f.key)} · ${esc(f.value)} ${(f.chunks||[]).map(k=>proof(k,'')).join(' ')}</p>`).join('')+
-      (claims.length?claims.map(c=>`<p>${esc(c.text)} ${proof(c.source,c.quote)}</p>`):rows.map(r=>`<p>${esc(r.excerpt)} ${proof(r.chunk,r.excerpt)}</p>`)).join('');
+      (t.answer.summary?answerProse(t.answer.summary):'')+
+      fields.map(f=>`<div>${esc(f.name)} · ${esc(f.key)}${answerProse(f.value,null,(f.chunks||[]).map(k=>proof(k,'')).join(' '))}</div>`).join('')+
+      (claims.length?claims.map(c=>answerProse(c.text,null,proof(c.source,c.quote))):rows.map(r=>answerProse(r.excerpt,null,proof(r.chunk,r.excerpt)))).join('');
     return;
   }
   const versions = Object.entries(t.answer.versions)
@@ -259,6 +259,7 @@ function renderAnswer(t) {
     ['选择本体', versions],
     ['检索原文', '命中 ' + t.A.chunks.length + ' 个片段'],
   ];
+  if (t.answer.contextQuery) steps.splice(1, 0, ['结合上文检索', t.answer.contextQuery]);
   for (const r of rows.filter(r=>r.retrieval?.ranks?.dense)) {
     const ranks=r.retrieval.ranks;
     steps.push(['向量命中 · '+(docById(r.doc)?.name||''), '片段 '+(t.A.chunks.indexOf(r.chunk)+1)+
@@ -335,10 +336,7 @@ function renderAnswer(t) {
             (n.owner || t.ds) === rule.owner &&
             (n.id === rule.node || n.id === rule.owner + '_' + rule.node)
         );
-      return `<li><p class="lead">${annotate(c.text)} ${cite(
-        c.source,
-        c.quote
-      )}</p><p class="muted sm">${mapped ? nodeButton(mapped, mapped.name) + ' · ' : ''}“${esc(
+      return `<li><div class="lead">${answerProse(c.text, annotate, cite(c.source, c.quote))}</div><p class="muted sm">${mapped ? nodeButton(mapped, mapped.name) + ' · ' : ''}“${esc(
         c.quote
       )}”</p></li>`;
     })
@@ -359,19 +357,18 @@ function renderAnswer(t) {
         path ? 'data-path="' + esc(path.id) + '"' : ''
       }><button class="dn mono" data-act="${path ? 'path' : 'chunk'}" data-id="${esc(
         path?.id || r.chunk
-      )}">${String(i + 1).padStart(2, '0')}</button><p>${
-        route ? '<strong>' + route + '</strong><br>' : ''
-      }${annotate(r.excerpt)} ${cite(r.chunk, r.excerpt)}</p></li>`;
+      )}">${String(i + 1).padStart(2, '0')}</button><div>${route ? '<strong>' + route + '</strong>' : ''}
+        ${answerProse(r.excerpt, annotate, cite(r.chunk, r.excerpt))}</div></li>`;
     })
     .join('');
   const fieldRows = fields
     .map(
       (f) =>
-        `<p class="note"><button class="tbtn sm" data-act="inspect-field" data-owner="${esc(
+        `<div class="note"><button class="tbtn sm" data-act="inspect-field" data-owner="${esc(
           f.owner
         )}" data-id="${esc(f.node)}" data-kind="${esc(f.kind)}">${esc(f.name)}</button> ${esc(
           f.key
-        )} · ${esc(f.value)} ${(f.chunks || []).map((k) => cite(k)).join(' ')}</p>`
+        )}${answerProse(f.value, annotate, (f.chunks || []).map(k => cite(k)).join(' '))}</div>`
     )
     .join('');
   const details = fieldRows + '<ol class="deps">' + evidence + '</ol>';
@@ -382,7 +379,7 @@ function renderAnswer(t) {
     trace +
     (claimRows
       ? '<ol class="claim-list">' + claimRows + '</ol>'
-      : '<p class="lead">' + annotate(lead) + '</p>') +
+      : '<div class="lead">' + answerProse(lead, annotate) + '</div>') +
     (t.answer.modelNotice ? '<p class="note">' + esc(t.answer.modelNotice) + '</p>' : '') +
     (claimRows
       ? '<details class="answer-evidence"><summary>查看检索记录与图谱路径</summary>' +
@@ -418,6 +415,7 @@ async function ask(q, o = {}) {
   try {
     const started = performance.now();
     const drafts = Object.fromEntries(refs.map(id=>[id,draftFor(chat,id)?.id]).filter(([,id])=>id));
+    await pendingWrites.get('chat/' + chat.id);
     turn.answer = await api('query', {question:q, scopes:refs, chat:chat.id, drafts}, controller.signal);
     if (!CHATS.includes(chat)) return;
     turn.queryMs = performance.now() - started;

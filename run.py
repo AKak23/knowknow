@@ -9,7 +9,7 @@ import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote, unquote, urlsplit
-from backend import store, documents, ontology, retrieval, ontology_service, native_build, vector_index, wiki_library, library_management, source_removal, chat_updates
+from backend import store, documents, ontology, retrieval, ontology_service, native_build, vector_index, wiki_library, library_management, source_removal, chat_updates, chat_context
 
 WEB=store.ROOT/'web'
 FILE_LIMIT=16*1024**2
@@ -124,7 +124,10 @@ class Handler(BaseHTTPRequestHandler):
                     result=ontology_service.poll(db,data['token'])
                 elif post and path=='/api/query':
                     private=chat_updates.snapshots(db,data.get('chat'),data['scopes'],data.get('drafts')) if data.get('chat') else {}
-                    result=retrieval.query(db,data,private)
+                    query,history=chat_context.prepare(db,data,private)
+                    result=retrieval.query(db,dict(data,question=query),private)
+                    if query!=data['question'].strip():
+                        result['contextQuery']=query
                     result['private']=bool(private)
                     backup=None
                     if not private and self.server.jobs.use_demos and result.get('modelGraph'):
@@ -166,7 +169,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self.reply(404,b'{"error":"Unknown endpoint"}')
             if path=='/api/query' and result.get('modelGraph'):
                 from backend.model_qa import synthesize
-                synthesize(data['question'],result,timeout=12 if backup else 60)
+                synthesize(data['question'],result,timeout=12 if backup else 60,history=history)
                 if backup and not result.get('claims'):
                     result=backup
                     result['modelNotice']='本次使用已核验的演示回答，引文已匹配当前材料。'

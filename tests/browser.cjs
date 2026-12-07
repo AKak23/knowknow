@@ -35,7 +35,7 @@ const assert = require('node:assert/strict');
     const nav = (n) => page.locator('.nav [data-v="' + n + '"]').click();
     const name = '端到端验证' + Date.now(),
       file = name + '.txt',
-      contents = '星河验收依赖蓝杉平台。\n蓝杉平台调用时钟服务。';
+      contents = '星河验收依赖蓝杉平台。\n蓝杉平台调用时钟服务。\n\n| 平台 | 状态 |\n| --- | --- |\n| 蓝杉平台 | 启用 |';
     await page.goto(url);
     await nav('files');
     await action('lib-open-upload').click();
@@ -69,6 +69,8 @@ const assert = require('node:assert/strict');
     await page.locator('#q').press('Enter');
     await page.locator('.dep:visible').first().waitFor();
     assert.match(await page.locator('.dep:visible').first().innerText(), /蓝杉平台/);
+    await page.locator('.dep tbody td', {hasText:'启用'}).first().waitFor();
+    assert.ok(await page.locator('.dep table button.ent',{hasText:'蓝杉平台'}).count());
     await page.locator('.turn:visible details.trace summary').last().click();
     assert.match(await page.locator('.trace[open]:visible').last().innerText(), /匹配图谱关系/);
     await page.locator('.dep:visible button.ent', {hasText: '蓝杉平台'}).first().click();
@@ -77,6 +79,39 @@ const assert = require('node:assert/strict');
     await page.locator('#ibody [data-act=open-doc]').click();
     await page.locator('.fdetail h2', { hasText: file }).waitFor();
     console.log('Built, trialed, cited');
+    const firstChat = await page.evaluate(()=>curChat().id);
+    await page.locator('[data-act=chat][data-id="'+firstChat+'"]').first().click();
+    const followupResponse=page.waitForResponse(r=>r.url().endsWith('/api/query'));
+    await page.locator('#q').fill('它调用什么？');
+    await page.locator('#q').press('Enter');
+    const followup=await (await followupResponse).json();
+    assert.equal(followup.contextQuery,'蓝杉平台调用什么？');
+    assert.match(followup.summary,/时钟服务/);
+    await page.locator('.dep:visible strong',{hasText:'时钟服务'}).last().waitFor();
+    // Exercise the same G6 drawing and pointer handlers at the threshold.
+    const boundary=await page.evaluate(()=>{
+      const owner=CUR_DS;
+      const base=DATASETS[owner];
+      const out=[];
+      for(const count of [35,36]){
+        const key='test_size_'+count;
+        const sample=base.instances[0];
+        DATASETS[key]={...base,instances:Array.from({length:count},(_,i)=>({...sample,id:key+'_'+i,name:'测试节点'+i,
+          u:(i%6+0.5)/6,v:(Math.floor(i/6)+0.5)/6})),edges:[],pnodes:[],pedges:[]};
+        switchDS(key);
+        const item=graph.findById(key+'_14');
+        const label=n=>Boolean(n.getContainer().find(shape=>shape.get('name')==='label'));
+        out.push({count,label:label(item),concept:label(graph.findById(base.concepts[0].id))});
+        if(count===36){
+          graph.emit('node:mouseenter',{item,clientX:100,clientY:150});
+          out.push({name:document.querySelector('#tip b').textContent,zoom:item.getKeyShape().getMatrix()[0]});
+          graph.emit('node:mouseleave',{item});
+        }
+      }
+      switchDS(owner); return out;
+    });
+    assert.deepEqual(boundary,[{count:35,label:true,concept:true},{count:36,label:false,concept:true},{name:'测试节点14',zoom:1.5}]);
+    console.log('Verified Markdown table, linked entity, multi-turn retrieval and 35/36 threshold');
     await nav('ontology');
     await page.locator('.orow').filter({ hasText: name }).click();
     await action('node-new').click();
@@ -166,9 +201,7 @@ const assert = require('node:assert/strict');
     await openSavedChat(privateChat);
     await page.locator('.turn:visible').filter({hasText:'霁光验收依赖什么'}).getByText(/原文件已删除/).first().waitFor();
     if (await page.locator('.app.mini').count()) await page.locator('#top [data-act=fold]').click();
-    await page.locator('[data-act=chat][data-id="'+privateChat+'"]').first().hover();
-    await page.locator('[data-act=chat-menu][data-id="'+privateChat+'"]').first().click();
-    await action('delete-chat').click();
+    await page.locator('.hist [data-act=delete-chat][data-id="'+privateChat+'"]').click();
     await page.locator('#delete-chat-ok').click();
     await page.locator('[data-act=chat][data-id="'+privateChat+'"]').first().waitFor({state:'detached'});
     await nav('files');
@@ -200,10 +233,12 @@ const assert = require('node:assert/strict');
     await submit('新建临时测试本体');
     await action('review-build').waitFor();
     const unlinkedChat=await page.evaluate(()=>curChat().id);
-    await page.locator('[data-act=chat-menu][data-id="'+unlinkedChat+'"]').click();
-    await action('delete-chat').click();
+    await page.setViewportSize({width:600,height:860});
+    await page.locator('#top [data-act=fold]').click();
+    await page.locator('.hist [data-act=delete-chat][data-id="'+unlinkedChat+'"]').click();
     await page.locator('[data-act=chat][data-id="'+unlinkedChat+'"]').waitFor({state:'detached'});
     assert.ok(!(await catalogNow()).records.some(r=>r.kind==='chat'&&r.id===unlinkedChat));
+    await page.setViewportSize({width:1440,height:1000});
     console.log('Verified private concept/instance renames, disambiguation, discard, isolation, append, citation, publish and both deletion paths');
     await nav('files');
     await action('lib-new-project').click();

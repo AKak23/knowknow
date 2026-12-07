@@ -1037,3 +1037,19 @@ body.reduce .spin{border-top-color:var(--lime);border-right-color:var(--lime)}
 #vector-search-form .search-count{flex:0 0 76px}.search-channels{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:20px}.search-channels section{min-width:0}.search-channels article p{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .ont-group{margin:5px 0}.ont-group summary{display:flex;align-items:center;gap:8px;padding:8px;cursor:pointer;color:var(--muted)}.ont-group summary::before{content:"▸"}.ont-group[open]>summary::before{content:"▾"}.ont-group summary small{margin-left:auto}.ont-group .orow{width:calc(100% - 14px);margin-left:14px;text-align:left}.ont-group>p{padding-left:30px}.ohead{flex-wrap:wrap}
 .project-picker{align-items:center;justify-content:flex-start;text-align:left;min-height:30px;color:inherit;border:1px solid transparent;border-radius:5px}.project-picker:hover,.project-picker:focus-visible{border-color:var(--line3)}.project-picker>.ico{flex-shrink:0}.membership-menu{padding:10px;width:240px;max-height:65vh;overflow:auto}.membership-menu .lib-checks{margin:8px 0}.destructive{color:#f49a87}.frow[data-act=file]{cursor:pointer}
+
+.hrow .chat-delete{flex:none;display:grid;place-items:center;width:28px;height:28px;margin-right:26px;border-radius:5px;color:var(--tx3)}
+.chat-delete:hover,.chat-delete:focus-visible{background:var(--s3);color:var(--coral)}
+.hrow .hi{overflow:hidden}
+@media(max-width:720px){
+  .app.side-open .side{position:fixed;inset:0 auto 0 0;width:min(280px,85vw);padding:12px 10px;z-index:30;box-shadow:5px 0 24px #0009}
+}
+.answer-prose{min-width:0;overflow-wrap:anywhere}
+.answer-prose :where(p,ul,ol,blockquote,pre,h1,h2,h3,h4){margin:.45em 0}
+.answer-prose>:first-child{margin-top:0}.answer-prose>:last-child{margin-bottom:0}
+.answer-prose :where(ul,ol){padding-inline-start:1.6em;list-style:revert}
+.answer-table,.answer-prose pre{overflow-x:auto;max-width:100%}
+.answer-table table{border-collapse:collapse;width:max-content;min-width:100%;font-size:.92em}
+.answer-table :where(th,td){padding:.4em .75em;border:1px solid var(--line2);max-width:26em;vertical-align:top}
+.answer-table th{background:var(--s1);font-weight:600}
+.dep>div{min-width:0}.answer-prose code{font-family:var(--mono)}

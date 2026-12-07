@@ -264,6 +264,7 @@ function chatRow(c) {
   const running = false;
   return `<div class="hrow${on ? ' on' : ''}${c.flash ? ' moved' : ''}" data-chat="${c.id}">
     <button class="hi${on ? ' on' : ''}" draggable="true" data-act="chat" data-id="${c.id}" ${on ? 'aria-current="true"' : ''}>${running ? '<span class="spin" aria-label="构建中"></span>' : c.unread ? '<i class="udot" aria-label="有新结果"></i>' : ''}<span class="ell">${esc(c.title)}</span><small>${esc(c.when)}</small></button>
+    <button class="chat-delete" data-act="delete-chat" data-id="${esc(c.id)}" aria-label="删除会话：${esc(c.title)}" title="删除会话">${I('trash', 's')}</button>
     <button class="hmore" data-act="chat-menu" data-id="${c.id}" aria-label="更多操作：${esc(c.title)}" aria-haspopup="menu">${I('more', 's')}</button>
   </div>`;
 }
