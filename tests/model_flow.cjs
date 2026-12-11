@@ -12,7 +12,12 @@ const calls = [];
 function reply(messages) {
   const q = messages.at(-1).content;
   if (messages[0].content.includes('claims')) {
-    const { sources } = JSON.parse(q);
+    const { question, sources } = JSON.parse(q);
+    if (question === '家庭宽带装机依赖哪些系统？') {
+      const source=sources[0];
+      calls.push('preset-question-live');
+      return JSON.stringify({claims:[{source:source.id,quote:source.text,text:'已通过模型核对这条装机原文。'}]});
+    }
     const source = sources.find((s) => s.text.includes(quote));
     assert.ok(source);
     calls.push('qa');
@@ -58,12 +63,18 @@ function reply(messages) {
 }
 (async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'knowknow-model-test-'));
+  let releaseBuild, releaseAnswer;
+  const pageClosed = new Promise(resolve => { releaseBuild = resolve; });
+  const waitForStatusCheck = new Promise(resolve => { releaseAnswer = resolve; });
   const gateway = http.createServer(async (req, res) => {
     try {
       assert.equal(req.url, '/v1/chat/completions');
       let b = '';
       for await (const part of req) b += part;
-      const out = reply(JSON.parse(b).messages);
+      const messages = JSON.parse(b).messages;
+      const out = reply(messages);
+      if (messages[0].content.includes('claims')) await waitForStatusCheck;
+      else await pageClosed;
       res.setHeader('Content-Type', 'application/json');
       res.end(
         JSON.stringify({
@@ -91,7 +102,7 @@ function reply(messages) {
     );
     proc = spawn(
       'python3',
-      ['-u', 'run.py', '--port', '0', '--data-dir', tmp],
+      ['-u', 'run.py', '--with-demos', '--port', '0', '--data-dir', tmp],
       {
         cwd: path.resolve(__dirname, '..'),
         env: { ...process.env, KNOWKNOW_MODEL_CONFIG: cfg },
@@ -102,20 +113,21 @@ function reply(messages) {
       let s = '';
       proc.stdout.on('data', (c) => {
         s += c;
-        const m = s.match(/http:\/\/127\.0\.0\.1:\d+\//);
-        if (m) ok(m[0]);
+        const m = s.match(/http:\/\/(?:127\.0\.0\.1|knowknow\.cmit\.cmcc):\d+\//);
+        if (m) ok(m[0].replace('knowknow.cmit.cmcc','127.0.0.1'));
       });
       proc.once('exit', fail);
     });
     browser = await chromium.launch({ channel: 'chrome', headless: true });
-    const page = await browser.newPage({ reducedMotion: 'reduce' });
+    const context = await browser.newContext({ reducedMotion: 'reduce' });
+    let page = await context.newPage();
     page.on('pageerror', console.error);
     page.setDefaultTimeout(30000);
     await page.goto(url);
     await page.locator('[data-act=automatic-upload]').click();
     await page
       .locator('#automatic-build-form input[type=file]')
-      .setInputFiles({
+      .setInputFiles([{
         name: '签单说明.txt',
         mimeType: 'text/plain',
         buffer: Buffer.from(
@@ -127,15 +139,30 @@ function reply(messages) {
             '\n' +
             quote
         ),
-      });
+      }, {name:'验收附件.txt',mimeType:'text/plain',buffer:Buffer.from('附件用于说明档案的复核日期。')}]);
     await page.locator('#automatic-build-form button').click();
+    await page.locator('.abody:visible', {hasText:'可以关闭页面'}).waitFor();
+    const chatId = await page.evaluate(() => curChat().id);
+    const api = page.context().request;
+    // Keep the browser context for the read-only catalog check, then reopen the chat.
+    await page.close();
+    releaseBuild();
+    let published = false;
+    for(let i=0;i<100;i++){
+      const catalog = await (await api.get(url+'api/catalog')).json();
+      if(catalog.ontologies.some(o=>o.name==='签单说明本体' && o.engine==='evidence_first' && o.docs===2)){ published = true; break; }
+      await new Promise(resolve => setTimeout(resolve,400));
+    }
+    assert.ok(published,'backend must publish both files without an open page or status polling');
+    page = await context.newPage();
+    await page.goto(url+'?chat='+chatId);
     await page
       .locator('.lead:visible', { hasText: '2 个实例、1 条关系' })
       .waitFor();
     const catalog = await (await page.request.get(url + 'api/catalog')).json();
     const g =
       catalog.graphs[
-        catalog.ontologies.find((x) => x.engine === 'evidence_first').id
+        catalog.ontologies.find((x) => x.name==='签单说明本体').id
       ];
     const chunks = catalog.docs.find((d) => d.name === '签单说明.txt').chunks;
     assert.ok(chunks.length > 1);
@@ -162,10 +189,15 @@ function reply(messages) {
     await page.locator('[data-act=use-ont]:visible').last().click();
     await page.locator('#q').fill('星河验收的签单送到哪里？');
     await page.locator('#q').press('Enter');
+    const waiting = page.getByRole('status').filter({hasText: '正在根据原文整理回答'});
+    await waiting.waitFor();
+    assert.match(await waiting.innerText(), /已检索到 [1-9]\d* 个原文片段/);
+    releaseAnswer();
     const claim = page.locator('.lead:visible', {
       hasText: '签单流向蓝杉平台',
     });
     await claim.waitFor();
+    assert.equal(await waiting.count(), 0);
     assert.equal(await page.getByText('伪引用').count(), 0);
     await claim.locator('.cite').click();
     await page.locator('#ibody [data-act=open-doc]').click();
@@ -174,12 +206,18 @@ function reply(messages) {
     assert.equal(await page.locator('.chunk.on mark').textContent(), quote);
     assert.ok(calls.includes('EF_STAGE:extract'));
     assert.ok(calls.includes('qa'));
+    const reviewed=await page.request.post(url+'api/query',{data:{question:'家庭宽带装机依赖哪些系统？',scopes:['o1']}});
+    const online=await reviewed.json();
+    assert.equal(online.source,'model');
+    assert.ok(!online.preset && calls.includes('preset-question-live'));
+    assert.equal(online.claims[0].text,'已通过模型核对这条装机原文。');
     console.log(
       'NativeBuilder → generated objects, instances and link → QA → exact source chunk verified.',
       chunks.length + ' chunks',
       [...new Set(calls)]
     );
   } finally {
+    releaseBuild(); releaseAnswer();
     if (browser) await browser.close();
     if (proc && proc.exitCode === null) {
       const done = once(proc, 'exit');

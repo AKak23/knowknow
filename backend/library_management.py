@@ -16,6 +16,7 @@ def delete(db, kind, key, revision):
         store.check_version(info,revision)
         db.execute("UPDATE model_jobs SET state=? WHERE json_extract(state,'$.ontology.id')=?",
                    (store.dumps(dict(status='FAILED',stage='结果已删除',error='该任务构建的本体已删除',deleted=True)),key))
+        db.execute("DELETE FROM material_proposals WHERE json_extract(binding,'$[0]')=?",(key,))
         db.execute('DELETE FROM versions WHERE owner=?',(key,))
         db.execute("DELETE FROM records WHERE kind='ontology-projects' AND id=?",(key,))
     elif kind == 'project':

@@ -4,12 +4,20 @@ const fs = require('node:fs'),
   os = require('node:os'),
   path = require('node:path');
 const assert = require('node:assert/strict');
+async function streamedAnswer(response) {
+  const events = (await response.text()).trim().split('\n').map(line => JSON.parse(line));
+  assert.ok(events.some(event => event.stage === 'retrieving'));
+  assert.equal(events.at(-1).type, 'answer');
+  return events.at(-1).answer;
+}
 (async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'knowknow-ui-'));
+  const config=path.join(dir,'unreachable.json');
+  fs.writeFileSync(config,JSON.stringify({base_url:'http://127.0.0.1:1/v1',model:'offline-test'}));
   const server = spawn(
     'python3',
     ['-u', path.resolve(__dirname, '../run.py'), '--port', '0', '--data-dir', dir],
-    { stdio: ['ignore', 'pipe', 'pipe'], env:{...process.env,KNOWKNOW_MODEL_CONFIG:path.join(dir,'unconfigured.json')} }
+    { stdio: ['ignore', 'pipe', 'pipe'], env:{...process.env,KNOWKNOW_MODEL_CONFIG:config} }
   );
   let browser;
   try {
@@ -17,8 +25,8 @@ const assert = require('node:assert/strict');
       let log = '';
       server.stdout.on('data', (chunk) => {
         log += chunk;
-        const m = log.match(/http:\/\/127\.0\.0\.1:\d+\//);
-        if (m) resolve(m[0]);
+        const m = log.match(/http:\/\/(?:127\.0\.0\.1|knowknow\.cmit\.cmcc):\d+\//);
+        if (m) resolve(m[0].replace('knowknow.cmit.cmcc','127.0.0.1'));
       });
       server.once('error', reject);
       server.once('exit', (code) => reject(Error('Server exited ' + code)));
@@ -53,7 +61,9 @@ const assert = require('node:assert/strict');
     await action('new-build').click();
     await page.locator('#q').fill('新建「' + name + '」本体');
     await page.locator('#q').press('Enter');
+    await page.locator('.intake-library:visible summary').click();
     await page.locator('.intake label').filter({ hasText: file }).locator('input').check();
+    await page.locator('[data-build=mode]:visible').selectOption('local');
     await action('review-build').click();
     await page.locator('input[name=fact]').first().waitFor();
     assert.equal(await page.locator('input[name=fact]').count(), 2);
@@ -84,7 +94,7 @@ const assert = require('node:assert/strict');
     const followupResponse=page.waitForResponse(r=>r.url().endsWith('/api/query'));
     await page.locator('#q').fill('它调用什么？');
     await page.locator('#q').press('Enter');
-    const followup=await (await followupResponse).json();
+    const followup=await streamedAnswer(await followupResponse);
     assert.equal(followup.contextQuery,'蓝杉平台调用什么？');
     assert.match(followup.summary,/时钟服务/);
     await page.locator('.dep:visible strong',{hasText:'时钟服务'}).last().waitFor();
@@ -161,7 +171,7 @@ const assert = require('node:assert/strict');
     const q='星河验收依赖什么？';
     const asking=page.waitForResponse(r=>r.url().endsWith('/api/query'));
     await submit(q);
-    assert.equal((await (await asking).json()).private,true);
+    assert.equal((await streamedAnswer(await asking)).private,true);
     await page.locator('.dep:visible strong',{hasText:'青松平台'}).waitFor();
     const publicAnswer=await (await page.request.post(url+'api/query',{data:{scopes:[owner],question:q,chat:'another-chat'}})).json();
     assert.equal(publicAnswer.private,false);

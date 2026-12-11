@@ -33,6 +33,16 @@ class SynthesisTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'数字缺少'):
             answer_sections.validate(body,lookup,[])
 
+    def test_numeric_repair_identifies_each_affected_paragraph(self):
+        record = dict(text='本期预约可选时段。每日有12个名额。每周开放5天。', chunk='a',
+                      coverage=[], relations=[], path=[])
+        sources,_ = answer_sections.indexed_passages({'S1':record})
+        paragraphs = [dict(text=text,refs=['S1.1']) for text in ('每天有12个名额。','每周开放5天。')]
+        with self.assertRaises(ValueError) as error:
+            answer_sections.validate(paragraphs,sources,[])
+        for detail in ('第1段','12，请核对 S1.2','第2段','5，请核对 S1.3'):
+            self.assertIn(detail,str(error.exception))
+
     def test_comparison_recovers_unranked_primary_documents(self):
         graph={'concepts':[dict(id='c',name='供应商')],'instances':[],'edges':[]}
         chunks={};sources={}

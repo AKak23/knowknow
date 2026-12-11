@@ -75,7 +75,6 @@ const library = { view:'files', projectQuery:'', project:'all', ontology:'all', 
 const projectIds = doc => library.memberships[doc.id] || doc.projects || [];
 const projectTags = doc => PROJECTS.filter(p => projectIds(doc).includes(p.id)).map(p => `<span class="proj-tag">${esc(p.name)}</span>`).join('') || '<span class="muted sm">未归属项目</span>';
 const libStatus = { ready:'已入库', parsing:'处理中', idle:'未关联本体' };
-const uid = () => crypto.randomUUID();
 const options = (items, value) => items.map(([id,label]) => `<option value="${esc(id)}"${id===value?' selected':''}>${esc(label)}</option>`).join('');
 function projectChecks(ids) {
   return `<fieldset class="lib-checks"><legend>所属项目 <small>可多选，也可留空</small></legend>${PROJECTS.map(p => `<label><input name="membership" type="checkbox" value="${esc(p.id)}" ${ids.includes(p.id)?'checked':''}>${I('folder','s')}${esc(p.name)}</label>`).join('')}</fieldset>`;
@@ -212,7 +211,7 @@ function modal(title, body) {
   if (!d.open) d.showModal();
 }
 function keysDialog() {
-  const k = [['Enter', '发送问题'], ['Tab', '在问答首页填入推荐问题'], ['@', '在输入框中调用 Agent'], ['/ 或 ⌘K', '聚焦输入框'], ['G', '打开 / 关闭图谱画布'], ['F', '适应画布'], ['[ ]', '切换上一条 / 下一条路径'], ['← →', '画布聚焦时，在路径节点间移动'], ['1 2 3', '切换检查器：详情 / 路径 / 证据'], ['Esc', '清除定位，再按一次关闭画布']];
+  const k = [['Enter', '发送问题'], ['Tab', '在空输入框填入推荐问题或追问'], ['@', '在输入框中调用 Agent'], ['/ 或 ⌘K', '聚焦输入框'], ['G', '打开 / 关闭图谱画布'], ['F', '适应画布'], ['[ ]', '切换上一条 / 下一条路径'], ['← →', '画布聚焦时，在路径节点间移动'], ['1 2 3', '切换检查器：详情 / 路径 / 证据'], ['Esc', '清除定位，再按一次关闭画布']];
   modal('快捷键', `<dl class="keys">${k.map(([a, b]) => `<dt><kbd>${a}</kbd></dt><dd>${b}</dd>`).join('')}</dl><p class="muted sm">系统开启「减少动态效果」或在侧栏打开同名开关后，定位会直接切换到最终高亮状态。</p>
     <div class="dreset"><span class="muted sm">项目、文件与本体版本保存在本地工作台数据库。</span></div>`);
 }

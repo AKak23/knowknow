@@ -7,7 +7,7 @@ import tempfile
 from functools import lru_cache
 from hashlib import sha256
 
-from . import store
+from . import retrieval, store
 
 
 def fingerprints(db, ids):
@@ -90,6 +90,76 @@ def sample_questions(db):
     return result
 
 
+@lru_cache(maxsize=1)
+def broadband_template():
+    """The curated scenario and its original file travel together in the demo snapshot."""
+    for row in snapshot()[0]:
+        info = json.loads(row[2])
+        if info['name'] == '家庭宽带新装办理说明本体':
+            graph = json.loads(row[3])
+            doc_id, = graph['docs']
+            source = next(json.loads(f[1]) for f in snapshot()[1] if f[0] == doc_id)
+            return info,graph,source,snapshot()[3][row[0]][0]
+    raise ValueError('家庭宽带演示模板缺失')
+
+
+def broadband_business_template(db, version=None):
+    if db.execute("SELECT 1 FROM versions WHERE owner='o1' LIMIT 1").fetchone():
+        return store.published(db,'o1',version)
+    info = next(o for o in store.SEED['ontologies'] if o['id']=='o1')
+    return info,store.seed_graph('o1')
+
+
+def publish_broadband(db, name, docs, version, scope=None, note='', snapshot=None):
+    from .ontology import ident
+    template, graph = snapshot or broadband_business_template(db,version)
+    uploaded = [store.document(db,key) for key in docs]
+    scenarios = {n['id']:n['name'] for n in graph['instances'] if n['type']=='scenario'}
+    if scope is not None:
+        chosen = set(scope)
+        if not chosen or not chosen.issubset(scenarios):
+            raise ValueError('所选业务范围与模板版本不符')
+        if chosen != set(scenarios):
+            # Include supporting rules, systems and actions connected to the selected
+            # scenarios, stopping at the boundaries of the other scenarios.
+            excluded = set(scenarios)-chosen
+            neighbors = {}
+            for edge in graph['edges']+graph['pedges']:
+                a,b = edge['source'],edge['target']
+                if a not in excluded and b not in excluded:
+                    neighbors.setdefault(a,set()).add(b)
+                    neighbors.setdefault(b,set()).add(a)
+            keep, pending = set(chosen), list(chosen)
+            while pending:
+                unseen = neighbors.get(pending.pop(),set())-keep
+                keep.update(unseen)
+                pending.extend(unseen)
+            for layer in ('instances','pnodes'):
+                graph[layer] = [n for n in graph[layer] if n['id'] in keep]
+            for layer in ('edges','pedges'):
+                graph[layer] = [e for e in graph[layer] if e['source'] in keep and e['target'] in keep]
+    owner = ident('o')
+    # Instance and edge IDs share a canvas namespace when two ontologies are compared.
+    for layer in ('instances','pnodes'):
+        for node in graph[layer]:
+            node['id'] = owner+'_'+node['id']
+    for layer in ('edges','pedges'):
+        for edge in graph[layer]:
+            for key in ('id','source','target'):
+                edge[key] = owner+'_'+edge[key]
+    # Template facts retain their original citations. Additional uploads are searchable sources.
+    graph['docs'] = list(dict.fromkeys([*graph['docs'],*docs]))
+    info = dict(template,id=owner,version=0,name=name,owner='本地用户')
+    if scope is not None and set(scope)!=set(scenarios):
+        info['desc'] = '业务范围：'+'、'.join(scenarios[key] for key in scope)
+    if note:
+        info['desc'] = (info.get('desc','')+'\n'+note).strip()
+    info = store.publish(db,info,graph,'按家庭宽带业务模板构建',[['+','上传材料',d['name']] for d in uploaded],
+                         operation='build-broadband')
+    return dict(status='COMPLETED',stage='已发布',ontology=info,
+                chunks=sum(len(d['chunks']) for d in uploaded),fixedBuild=True)
+
+
 def build_backup(db, doc_ids):
     signature = fingerprints(db, doc_ids)
     for owner, expected in snapshot()[3].items():
@@ -101,23 +171,127 @@ def build_backup(db, doc_ids):
     return None
 
 
-def answer_backup(db, question, result):
+def question_key(question):
+    return re.sub(r'\s+', '', question).rstrip('？?。').casefold()
+
+
+@lru_cache(maxsize=1)
+def preset_library():
+    blocks = json.loads((store.ROOT/'seed/preset-answers.json').read_text(encoding='utf-8'))
+    for block in blocks.values():
+        block['questions'] = {question_key(q): answer for q,answer in block['questions'].items()}
+    return blocks
+
+
+def broadband_copy_matches(db, owner, graph):
+    """Only inherit the reviewed installation business when its facts still match."""
+    first = db.execute('SELECT entry FROM versions WHERE owner=? AND v=1',(owner,)).fetchone()
+    if not first or graph_version(db,owner) != 1:
+        return False
+    entry = json.loads(first[0])
+    if entry.get('operation') != 'build-broadband' and entry['title'] != '按家庭宽带业务模板构建':
+        return False
+    template = store.SEED['graphs']['o1']
+    # A newer template may contain unrelated additions. Compare the facts used by
+    # the seven reviewed questions, together with adjacent edges into those facts.
+    route_ids = {eid for item in preset_library()['o1']['questions'].values()
+                 for routes in item['routes'].values() for route in routes for eid in route}
+    anchors = {node for e in template['edges'] if e['id'] in route_ids for node in (e['source'],e['target'])}
+    prefix = owner+'_'
+    current_nodes = {n['id']:n for n in graph['instances']}
+    for node in template['instances']:
+        if node['id'] in anchors and current_nodes.get(prefix+node['id']) != dict(node,id=prefix+node['id']):
+            return False
+    expected = {prefix+e['id']:dict(e,id=prefix+e['id'],source=prefix+e['source'],target=prefix+e['target'])
+                for e in template['edges'] if e['source'] in anchors or e['target'] in anchors}
+    actual = {e['id']:e for e in graph['edges']
+              if e['source'].removeprefix(prefix) in anchors or e['target'].removeprefix(prefix) in anchors}
+    return actual == expected
+
+
+def preset_answer(db, question, scopes):
+    if len(scopes) != 1:
+        return None
+    owner = scopes[0]
+    key = question_key(question)
+    block = preset_library().get(owner)
+    prefix = ''
+    if block is None and key in preset_library()['o1']['questions']:
+        info, graph = store.published(db,owner)
+        if broadband_copy_matches(db,owner,graph):
+            block = preset_library()['o1']
+            prefix = owner+'_'
+    entry = block['questions'].get(key) if block else None
+    if entry is not None:
+        if not prefix:
+            info, graph = store.published(db,owner)
+            if (graph_version(db,owner) != block['version'] or
+                    sha256(store.dumps(graph).encode()).hexdigest() != block['graphSha256']):
+                return None
+        chunks = {c['id']:(doc,c) for doc in graph['docs'] for c in store.document(db,doc)['chunks']}
+        if prefix and not entry['routes']:
+            # Extra uploads can supply evidence for a previously unanswered question.
+            hits, _ = retrieval.search_one(db,owner,question,snapshot=(info,graph))
+            if hits:
+                return None
+        nodes = {n['id']:n['name'] for n in graph['instances']}
+        edges = {e['id']:e for e in graph['edges']}
+        rows = []
+        for cid, routes in entry['routes'].items():
+            if cid not in chunks:
+                return None
+            doc,c = chunks[cid]
+            paths = []
+            for source_route in routes:
+                route = [prefix+eid for eid in source_route] if prefix else source_route
+                chain = [edges[e] for e in route]
+                route_id = sha256(store.dumps([owner,cid,route]).encode()).hexdigest()
+                paths.append(dict(id='preset_'+route_id,edges=route,
+                                  nodes=[chain[0]['source']]+[e['target'] for e in chain],chunks=[cid],title=chain[-1]['label']))
+            path = paths[0] if paths else None
+            rows.append(dict(owner=owner,doc=doc,chunk=cid,excerpt=c.get('quote') or c['text'],mode='',
+                             path=path,labels=[nodes[n] for n in path['nodes']] if path else [],
+                             relations=[edges[e]['label'] for e in path['edges']] if path else [],
+                             coveragePaths=[dict(subject=nodes[p['nodes'][0]],path=p) for p in paths]))
+        for section in entry['sections']:
+            for ref in section['refs']:
+                if ref['source'] not in entry['routes']:
+                    return None
+                c = chunks[ref['source']][1]
+                if ref['quote'] not in (c.get('text') or c.get('quote','')):
+                    return None
+        return dict(versions={owner:info['version']},modelGraph=info.get('engine')=='evidence_first',results=rows,
+                    sections=entry['sections'],fields=[],summary=entry['summary'])
+    # Preserve reviewed snapshot answers, including uploads with remapped chunk IDs.
+    if key not in snapshot_questions():
+        return None
+    info,_ = store.published(db,owner)
+    return answer_backup(db,question,dict(versions={owner:info['version']},results=[],fields=[],summary='',modelGraph=True),
+                         include_paths=True)
+
+
+@lru_cache(maxsize=1)
+def snapshot_questions():
+    return {question_key(t['q']) for row in snapshot()[2] for t in json.loads(row[3])['turns']}
+
+
+def answer_backup(db, question, result, include_paths=False):
     if len(result['versions']) != 1: return None
     owner = next(iter(result['versions']))
     info, graph = store.published(db,owner)
     ref = reference_owner(db,owner,info,graph)
     if not ref: return None
-    def normalize(q):
-        return re.sub(r'\s+', ' ', q.strip()).rstrip('？?。').casefold()
     for _, _, _, data in snapshot()[2]:
         chat = json.loads(data)
         if chat.get('scope') != ref: continue
         for turn in chat['turns']:
             cached = turn.get('answer',{})
-            if normalize(turn['q']) != normalize(question) or not cached.get('claims'): continue
+            if question_key(turn['q']) != question_key(question) or not cached.get('claims'): continue
             if ref == owner and cached['versions'].get(owner)==graph_version(db,owner):
                 return dict(cached,versions=result['versions'])
             if ref != owner:
+                if include_paths:
+                    result['results'],_ = retrieval.search_one(db,owner,question,snapshot=(info,graph))
                 return remap_claims(db, graph, result, cached)
     return None
 

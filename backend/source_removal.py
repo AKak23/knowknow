@@ -72,6 +72,7 @@ def delete(db,key,expected):
     for table in ('chunk_vectors','vector_errors'):
         db.execute('DELETE FROM '+table+' WHERE doc=?',(key,))
     db.execute("DELETE FROM records WHERE kind='membership' AND id=?",(key,))
+    db.execute("DELETE FROM material_proposals WHERE EXISTS (SELECT 1 FROM json_each(binding,'$[3]') WHERE value=?)",(key,))
     db.execute('DELETE FROM docs WHERE id=?',(key,))
     db.execute("INSERT OR IGNORE INTO records VALUES('deleted-file',?,1,'{}')",(key,))
     return {'deleted':key}

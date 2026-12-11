@@ -1,6 +1,7 @@
 {
   "base_url": "",
   "model": "",
+  "qa_mode": "fast",
   "api_key": "",
   "python": "",
   "engine_dir": ""

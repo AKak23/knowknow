@@ -3,8 +3,9 @@ from pathlib import Path
 import tempfile
 import unittest
 from uuid import uuid4
+from unittest.mock import patch
 
-from backend import demo_support, native_build, store
+from backend import demo_support, documents, library_management, native_build, store
 
 
 class DemoModelsTest(unittest.TestCase):
@@ -15,6 +16,127 @@ class DemoModelsTest(unittest.TestCase):
         store.init(self.path)
         demo_support.install(self.path)
         self.owners = {json.loads(row[2])['name']: row[0] for row in demo_support.snapshot()[0]}
+
+    def test_restart_dispatches_pending_jobs_without_a_status_request(self):
+        with store.connection(self.path,True) as db:
+            for name,status in [('waiting','QUEUED'),('interrupted','RUNNING'),('finished','COMPLETED')]:
+                db.execute('INSERT INTO model_jobs VALUES(?,?,?)',(name,'{}',store.dumps(dict(status=status))))
+        jobs = native_build.Jobs(self.path)
+        with patch.object(jobs,'run') as run:
+            jobs.resume_pending()
+            jobs.pool.shutdown()
+            self.assertEqual([call.args[0] for call in run.call_args_list],['waiting','interrupted'])
+
+    def test_fixed_build_requires_upload_and_publishes_business_graph_once(self):
+        with store.connection(self.path,True) as db:
+            raw = '本次上传的装维业务手册。'.encode()
+            doc = documents.parse('装维手册.txt',raw)
+            db.execute('INSERT INTO docs VALUES(?,?,?)',(doc['id'],store.dumps(doc),raw))
+            original_info,original = store.published(db,'o1')
+        jobs = native_build.Jobs(self.path,use_demos=True)
+        self.addCleanup(jobs.pool.shutdown)
+        request = dict(docs=[doc['id']],requestId='fixed',name='家庭宽带本体',preset='broadband')
+        with patch.object(native_build,'ready',return_value=True), patch.object(jobs,'schedule'):
+            with self.assertRaises(ValueError):
+                jobs.submit(dict(request,docs=[]))
+            state = jobs.submit(request)
+            self.assertEqual(state['status'],'QUEUED')
+            self.assertNotIn('readyAt',state)
+            native_build.write_state(self.path,'fixed',status='FAILED',error='invalid evidence')
+            self.assertEqual(jobs.status('fixed')['status'],'FAILED')
+            native_build.write_state(self.path,'fixed',status='FAILED',gatewayFailed=True,error='HTTP 503')
+            result=jobs.submit(request)
+            self.assertTrue(result['fixedBuild'])
+            self.assertEqual(result['source'],'reviewed-fallback')
+            self.assertEqual(jobs.status('fixed'),result)
+            with store.connection(self.path) as db:
+                info,graph = store.published(db,result['ontology']['id'])
+                self.assertEqual((info['name'],info['version']),('家庭宽带本体',1))
+                self.assertEqual(graph['docs'],original['docs'] + request['docs'])
+                for layer in ('concepts','instances'):
+                    self.assertEqual([(n['name'],n['u'],n['v']) for n in graph[layer]],
+                                     [(n['name'],n['u'],n['v']) for n in original[layer]])
+                nodes = {n['id'] for n in graph['instances']}
+                self.assertEqual(len(graph['edges']),len(original['edges']))
+                self.assertTrue(all(e['source'] in nodes and e['target'] in nodes for e in graph['edges']))
+                self.assertEqual(store.published(db,'o1'),(original_info,original))
+
+    def test_broadband_build_survives_template_deletion(self):
+        jobs = native_build.Jobs(self.path,use_demos=True)
+        self.addCleanup(jobs.pool.shutdown)
+        with store.connection(self.path,True) as db:
+            info,graph = store.published(db,'o1')
+            # A queued build must keep even a locally customized scenario name.
+            graph['instances'][0]['name'] = '场景定制'
+            edited = store.publish(db,info,graph,'定制业务模板',[])
+        request = dict(name='家庭宽带本体',docs=graph['docs'][:1],preset='broadband')
+        with patch.object(native_build,'ready',return_value=True), patch.object(jobs,'schedule'):
+            jobs.submit(dict(request,requestId='before'))
+            with store.connection(self.path,True) as db:
+                library_management.delete(db,'ontology','o1',edited['version'])
+            jobs.submit(dict(request,requestId='after',scope=['i_install']))
+            for token in ('before','after'):
+                native_build.write_state(self.path,token,status='FAILED',gatewayFailed=True,error='HTTP 503')
+                self.assertTrue(jobs.status(token)['fixedBuild'])
+        with store.connection(self.path) as db:
+            _,before = store.published(db,jobs.status('before')['ontology']['id'])
+            self.assertEqual(before['instances'][0]['name'],'场景定制')
+            owner = jobs.status('after')['ontology']['id']
+            info,after = store.published(db,owner)
+            self.assertEqual(info['version'],1)
+            self.assertEqual([n['id'] for n in after['instances'] if n['type']=='scenario'],[owner+'_i_install'])
+            self.assertFalse(db.execute("SELECT 1 FROM versions WHERE owner='o1'").fetchone())
+            self.assertEqual(store.seed_graph('o1')['instances'][0]['id'],graph['instances'][0]['id'])
+
+    def test_broadband_copy_answers_use_its_own_graph_and_sources(self):
+        with store.connection(self.path, True) as db:
+            info, template = store.published(db,'o1')
+            copy = demo_support.publish_broadband(db,'家庭宽带本体',[],info['version'])['ontology']['id']
+            _, graph = store.published(db,copy)
+            edges = {edge['id'] for edge in graph['edges']}
+            for question in demo_support.preset_library()['o1']['questions']:
+                with self.subTest(question=question):
+                    original = demo_support.preset_answer(db,question,['o1'])
+                    answer = demo_support.preset_answer(db,question,[copy])
+                    self.assertEqual(answer['versions'],{copy:1})
+                    self.assertEqual(answer['summary'],original['summary'])
+                    self.assertEqual([r['excerpt'] for r in answer['results']],[r['excerpt'] for r in original['results']])
+                    for row in answer['results']:
+                        self.assertEqual(row['owner'],copy)
+                        self.assertTrue(set(row['path']['edges']).issubset(edges))
+            partial = demo_support.publish_broadband(db,'仅报修',[],info['version'],['i_repair'])['ontology']['id']
+            self.assertIsNone(demo_support.preset_answer(db,'家庭宽带装机依赖哪些系统？',[partial]))
+            raw = '本社区宽带装机费用为每次 100 元。'.encode()
+            doc = documents.parse('收费细则.txt',raw)
+            db.execute('INSERT INTO docs VALUES(?,?,?)',(doc['id'],store.dumps(doc),raw))
+            priced = demo_support.publish_broadband(db,'含收费文件',[doc['id']],info['version'])['ontology']['id']
+            self.assertIsNone(demo_support.preset_answer(db,'装机费用怎么收？',[priced]))
+
+    def test_selected_scope_and_note_reach_the_published_graph(self):
+        with store.connection(self.path,True) as db:
+            info, template = store.published(db,'o1')
+            scenario = next(n for n in template['instances'] if n['type']=='scenario')
+            result = demo_support.publish_broadband(db,'范围验收',template['docs'][:1],info['version'],
+                                                    [scenario['id']],'使用确认的办理口径')
+            published,graph = store.published(db,result['ontology']['id'])
+            self.assertIn('使用确认的办理口径',published['desc'])
+            self.assertEqual([n['name'] for n in graph['instances'] if n['type']=='scenario'],[scenario['name']])
+            nodes={n['id'] for n in graph['instances']}
+            self.assertTrue(all(e['source'] in nodes and e['target'] in nodes for e in graph['edges']))
+
+    def test_preset_requires_matching_question_scope_and_graph(self):
+        question = '家庭宽带装机依赖哪些系统？'
+        with store.connection(self.path, True) as db:
+            answer = demo_support.preset_answer(db,question,['o1'])
+            self.assertIn('CRM',answer['summary'])
+            self.assertEqual(len(answer['results']),5)
+            self.assertTrue(all(row['path'] for row in answer['results']))
+            self.assertEqual(answer,demo_support.preset_answer(db,question[:-1],['o1']))
+            self.assertIsNone(demo_support.preset_answer(db,'某个新问题',['o1']))
+            self.assertIsNone(demo_support.preset_answer(db,question,['o1','o2']))
+            info,graph = store.published(db,'o1')
+            store.publish(db,info,graph,'新版本',[])
+            self.assertIsNone(demo_support.preset_answer(db,question,['o1']))
 
     def test_all_instances_and_edges_resolve_to_their_types(self):
         with store.connection(self.path) as db:
@@ -41,7 +163,7 @@ class DemoModelsTest(unittest.TestCase):
                     self.assertNotIn('工作台', [n['name'] for n in nodes.values()])
                     self.assertEqual(next(n for n in nodes.values() if n['name']=='JW-000')['props']['盘点库存'], 0)
 
-    def test_long_running_build_can_show_snapshot_and_still_publish_its_own_result(self):
+    def test_long_running_build_waits_for_its_own_result(self):
         owner = next(iter(self.owners.values()))
         with store.connection(self.path, True) as db:
             _, graph = store.published(db, owner)
@@ -53,8 +175,8 @@ class DemoModelsTest(unittest.TestCase):
         jobs.active.add('slow')
         native_build.write_state(self.path, 'slow', status='RUNNING', stage='核对证据')
         preview = jobs.status('slow')
-        self.assertTrue(preview['background'] and preview['reused'])
-        self.assertEqual(preview['ontology']['id'], owner)
+        self.assertEqual(preview['status'],'RUNNING')
+        self.assertNotIn('ontology',preview)
         self.assertEqual(native_build.job_status(self.path, 'slow')['status'], 'RUNNING')
         native_build.write_state(self.path, 'slow', status='COMPLETED', ontology={'id': 'fresh'})
         self.assertEqual(jobs.status('slow')['ontology']['id'], 'fresh')

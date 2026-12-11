@@ -99,11 +99,13 @@ function calculateRuns() {
       });
     }
 }
-let demoQuestions = {};
+let demoQuestions = {}, demoBuildEnabled = false, broadbandScopes = [];
 async function refresh(initial = false, deletedProject = null) {
   const data = await api('catalog');
   serviceBuild = data.serviceBuild;
   modelBuild = data.modelBuild;
+  demoBuildEnabled = !!data.demoFallback;
+  broadbandScopes = data.broadbandScopes || [];
   demoQuestions = Object.fromEntries(Object.entries(data.demoQuestions || {}).map(([owner, rows]) =>
     [owner, rows.map(q => ({q, tag: '已核验 · 可查原文'}))]));
   const active = CUR_DS || 'o1';
@@ -329,9 +331,8 @@ function renderAnswer(t) {
     const row = rows.find(r=>r.chunk===ref.source);
     if (!row || !CHUNKS[ref.source]) return '<span class="muted sm">原文件已删除</span>';
     const key = JSON.stringify([ref.source,ref.quote]);
-    if (!sectionCitations.has(key)) sectionCitations.set(key,{...ref, doc:row.doc, n:sectionCitations.size+1});
-    const item=sectionCitations.get(key);
-    return `<button class="cite" data-act="history-source" data-c="${esc(item.source)}" data-id="${esc(item.doc)}" data-quote="${esc(item.quote)}" aria-label="核对引用 ${item.n}">${item.n}</button>`;
+    if (!sectionCitations.has(key)) sectionCitations.set(key,{...ref, doc:row.doc});
+    return cite(ref.source, ref.quote);
   }
   const prose = sections.map(s=>answerProse(s.text,annotate,s.refs.map(sectionReference).join(' '))).join('');
   const quotes = [...sectionCitations.values()].map(r=>`<p>${sectionReference(r)} ${esc(docById(r.doc)?.name)} · “${esc(r.quote)}”</p>`).join('');
@@ -386,7 +387,7 @@ function renderAnswer(t) {
     .join('');
   const details = fieldRows + '<ol class="deps">' + evidence + '</ol>';
   const lead =
-    t.answer.summary ||
+    (['invalid-response','no-verified-claims'].includes(t.answer.source)?'本轮未生成有可核对引文的判断。':t.answer.summary) ||
     (fields.length ? '查询到以下本体记录。' : '检索到 ' + t.A.chunks.length + ' 段相关原文。');
   body.innerHTML =
     trace +
@@ -410,6 +411,77 @@ function renderAnswer(t) {
       t.id
     }">复制</button><button class="abtn" data-act="flag">指出问题</button></div>`;
 }
+async function queryWithProgress(body, signal, onProgress) {
+  const response = await fetch('/api/query', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/x-ndjson' },
+    body: JSON.stringify(body),
+    signal,
+  });
+  if (!response.ok || !response.headers.get('Content-Type')?.includes('application/x-ndjson')) {
+    const result = await response.json();
+    if (!response.ok) throw Error(result.error || '查询失败');
+    return result;
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      buffer += decoder.decode(value, { stream: !done });
+      const lines = buffer.split('\n');
+      buffer = lines.pop();
+      for (const line of lines) {
+        const event = JSON.parse(line);
+        if (event.type === 'error') throw Error(event.error);
+        if (event.type === 'answer') return event.answer;
+        if (event.type === 'progress') onProgress(event);
+      }
+      if (done) throw Error('回答传输中断，请重新提问');
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+function waitForQueryDisplay(ms, signal) {
+  if (signal.aborted) return Promise.reject(new DOMException('Stopped', 'AbortError'));
+  if (ms <= 0) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const abort = () => {
+      clearTimeout(timer);
+      reject(new DOMException('Stopped', 'AbortError'));
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', abort);
+      resolve();
+    }, ms);
+    signal.addEventListener('abort', abort, { once: true });
+  });
+}
+
+function showQueryProgress(turn, started) {
+  const stages = {
+    submitting: '正在提交问题', context: '正在读取本体和会话上下文',
+    retrieving: '正在检索原文和图谱', evidence: '正在整理检索结果',
+    generating: '正在根据原文整理回答', validating: '正在核对回答与原文引用',
+    repairing: '正在修正未通过校验的回答',
+  };
+  const body = bodyOf(turn);
+  body.innerHTML = '<div class="query-progress"><span class="query-dot" aria-hidden="true"></span>' +
+    '<div role="status"><strong></strong><small></small></div><time aria-hidden="true"></time></div>';
+  const title = body.querySelector('strong'), detail = body.querySelector('small'), timer = body.querySelector('time');
+  function update({stage, count}) {
+    title.textContent = stages[stage] || stages.submitting;
+    if (Number.isInteger(count)) detail.textContent = '已检索到 ' + count + ' 个原文片段';
+  }
+  function tick() { timer.textContent = Math.floor((performance.now() - started) / 1000) + ' 秒'; }
+  update({stage: 'submitting'});
+  tick();
+  const interval = setInterval(tick, 1000);
+  return { update, stop: () => clearInterval(interval) };
+}
 let queryController;
 function stopRun() {
   queryController?.abort();
@@ -425,23 +497,21 @@ async function ask(q, o = {}) {
   queryController = controller;
   STATE.busy = true;
   updateSend();
-  $('#' + turn.id + ' .abody').textContent = '正在查询本体和原文…';
+  const started = performance.now();
+  const progress = showQueryProgress(turn, started);
   try {
-    const started = performance.now();
     const drafts = Object.fromEntries(refs.map(id=>[id,draftFor(chat,id)?.id]).filter(([,id])=>id));
     await pendingWrites.get('chat/' + chat.id);
-    const response = await api('query', {question:q, scopes:refs, chat:chat.id, drafts}, controller.signal);
-    const normalize = s=>s.replace(/[？?。\s]/g,'');
-    const fixed = !Object.keys(drafts).length && refs.length===1 &&
-      (response.reviewedFallback || (!response.modelGraph && SAMPLE_QS[refs[0]]?.some(item=>normalize(item.q)===normalize(q))));
+    const response = await queryWithProgress({question:q, scopes:refs, chat:chat.id, drafts}, controller.signal, progress.update);
+    const fixed = response.source==='reviewed-fallback';
     if (fixed) {
-      const remaining = 3000 + Math.random()*2000 - (performance.now()-started);
-      if (remaining>0) await new Promise((resolve,reject)=>{
-        const abort=()=>{clearTimeout(timer);reject(new DOMException('Stopped','AbortError'));};
-        const timer=setTimeout(()=>{controller.signal.removeEventListener('abort',abort);resolve();},remaining);
-        if(controller.signal.aborted) abort();
-        else controller.signal.addEventListener('abort',abort,{once:true});
-      });
+      const remaining = Math.max(0, 3000 + Math.random()*2000 - (performance.now()-started));
+      const signal = controller.signal;
+      await waitForQueryDisplay(remaining * 0.20, signal);
+      progress.update({stage: 'generating'});
+      await waitForQueryDisplay(remaining * 0.65, signal);
+      progress.update({stage: 'validating'});
+      await waitForQueryDisplay(remaining * 0.15, signal);
     }
     if (!CHATS.includes(chat)) return;
     turn.answer=response;
@@ -459,6 +529,7 @@ async function ask(q, o = {}) {
     turn.error = err.name === 'AbortError' ? '已停止查询' : err.message;
     renderTurn(turn);
   } finally {
+    progress.stop();
     queryController = null;
     STATE.busy = false;
     updateSend();

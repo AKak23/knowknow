@@ -1,5 +1,6 @@
 """SQLite owns published graphs, their immutable snapshots, originals and UI records."""
 import json
+from copy import deepcopy
 import sqlite3
 from datetime import datetime
 from pathlib import Path
@@ -34,12 +35,19 @@ def connection(path, write=False):
         db.close()
 
 
+def seed_graph(owner):
+    graph = deepcopy(SEED['graphs'][owner])
+    graph['docs'] = [d['id'] for d in SEED['docs'] if owner in d['onts'] and d['id'] != 'd5' and d['chunks']]
+    return graph
+
+
 def init(path):
     path.parent.mkdir(parents=True, exist_ok=True)
     with connection(path, True) as db:
         for ddl in [
             'CREATE TABLE IF NOT EXISTS chat_edits(id TEXT PRIMARY KEY,chat TEXT NOT NULL,owner TEXT NOT NULL,base INTEGER NOT NULL,graph TEXT NOT NULL,active INTEGER NOT NULL)',
             'CREATE UNIQUE INDEX IF NOT EXISTS chat_edit_head ON chat_edits(chat,owner) WHERE active=1',
+            'CREATE TABLE IF NOT EXISTS material_proposals(id TEXT PRIMARY KEY,binding TEXT NOT NULL,facts TEXT NOT NULL)',
             'CREATE TABLE IF NOT EXISTS model_jobs(token TEXT PRIMARY KEY,request TEXT NOT NULL,state TEXT NOT NULL)',
             'CREATE TABLE IF NOT EXISTS service_jobs(token TEXT PRIMARY KEY,job TEXT NOT NULL,docs TEXT NOT NULL,status TEXT NOT NULL,result TEXT)',
             'CREATE TABLE IF NOT EXISTS requests(id TEXT PRIMARY KEY,body TEXT NOT NULL,result TEXT NOT NULL)',
@@ -57,8 +65,7 @@ def init(path):
             if d['chunks']:
                 db.execute('INSERT INTO docs VALUES(?,?,NULL)', (d['id'], dumps(d)))
         for o in SEED['ontologies']:
-            g = dict(SEED['graphs'][o['id']])
-            g['docs'] = [d['id'] for d in SEED['docs'] if o['id'] in d['onts'] and d['id'] != 'd5' and d['chunks']]
+            g = seed_graph(o['id'])
             publish(db, o, g, '导入工作台原始元数据', [], version=o['version'])
         for p in SEED['projects']:
             record(db,'project',p['id'],0,p)

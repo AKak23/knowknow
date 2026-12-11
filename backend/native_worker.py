@@ -19,6 +19,12 @@ async def build(path, token, folder):
     with store.connection(path) as db:
         request=json.loads(db.execute('SELECT request FROM model_jobs WHERE token=?',(token,)).fetchone()[0])
         docs=[store.document(db,k) for k in request['docs']]
+        guidance=request.get('note','')
+        if request.get('scope'):
+            from .demo_support import broadband_business_template
+            _,template=broadband_business_template(db)
+            names=[n['name'] for n in template['instances'] if n['id'] in request['scope']]
+            guidance='业务范围：'+'、'.join(names)+'。仅提取上传原文支持的事实。'+guidance
     chunks=[]
     for doc in docs:
         offset=0
@@ -38,17 +44,45 @@ async def build(path, token, folder):
         cfg.llm.extra_body = {"thinking": {"type": "disabled"}}
         cfg.llm.max_tokens = 12000
     cfg.ontology_profiles['default'].ontology_name=request['name']
-    stages={'extract':'按原文抽取','global_brief':'归纳文档','synthesize':'合并业务概念','materialize':'生成实例与关系',
+    stages={'windowing':'整理文档窗口','extract_windows':'按文档窗口抽取','extract':'按原文抽取','global_brief':'归纳文档','synthesize':'合并业务概念','materialize':'生成实例与关系',
             'repair':'核对证据','compile_rules':'整理规则','validation':'校验本体','saving':'保存构建结果'}
     def stage(name,**details):
-        write_state(path,token,status='RUNNING',stage=details.get('message') if details.get('notice')=='model_wait' else stages.get(name,name))
-    client=OpenAICompatibleChatClient(cfg.llm,config.get('api_key','').strip())
+        label = stages.get(name,name)
+        progress = details.get('progress_detail') or {}
+        if isinstance(progress.get('completed'),int) and isinstance(progress.get('total'),int):
+            label += f"（{progress['completed']} / {progress['total']}{progress.get('unit','')}）"
+        if details.get('notice') == 'model_wait':
+            label = details.get('message') or label
+        write_state(path,token,status='RUNNING',stage=label)
+    import httpx
+    class GatewayClient(OpenAICompatibleChatClient):
+        unavailable=False
+
+        async def complete(self,*args,**kwargs):
+            try:
+                return await super().complete(*args,**kwargs)
+            except Exception as err:
+                cause=err
+                while cause:
+                    if isinstance(cause,(httpx.TransportError,httpx.HTTPStatusError)):
+                        self.unavailable=True
+                        break
+                    cause=cause.__cause__
+                raise
+
+    client=GatewayClient(cfg.llm,config.get('api_key','').strip())
     try:
         # Read the actual prompt set, excluding macOS resource forks on external drives.
         from ontology_construct.config import project_root
         prompts={p.stem:p.read_text() for p in (project_root()/'prompts/native').glob('*.txt') if not p.name.startswith('.')}
         result=await NativeBuilder(cfg,client=client,on_stage=stage).build(chunks,folder,namespace=token,prompts=prompts,
-                                                                          defer_connectivity=True)
+                                                                          defer_connectivity=True,supplemental_prompt=guidance)
+    except Exception:
+        if client.unavailable:
+            write_state(path,token,status='FAILED',stage='模型网关访问失败',gatewayFailed=True,
+                        error='模型网关请求失败，请核对网络、模型权限与额度。')
+            return
+        raise
     finally:
         await client.aclose()
     ontology = result.ontology.model_dump()
@@ -65,7 +99,7 @@ async def build(path, token, folder):
               template='KnowKnow 自动构建',engine='evidence_first',model=cfg.llm.model)
     with store.connection(path,True) as db:
         info=store.publish(db,info,graph,'模型从材料自动构建',[['+','来源',d['name']] for d in docs])
-        state=dict(status='COMPLETED',stage='已发布',ontology=info,chunks=len(chunks))
+        state=dict(status='COMPLETED',stage='已发布',source='model',ontology=info,chunks=len(chunks))
         db.execute('UPDATE model_jobs SET state=? WHERE token=?',(store.dumps(state),token))
 
 
@@ -83,6 +117,8 @@ if __name__=='__main__':
             message='模型网关额度或限流阻止了构建。'
         elif '实例关系端点与概念关系不一致' in text:
             message='构建引擎输出的实例关系类型与概念关系不一致，未发布此次结果。'
+        elif '部分文档窗口抽取失败' in str(exc):
+            message='部分文档窗口未能完成抽取，未发布本体。请检查模型输出上限，或分批构建。'
         elif '原文依据' in str(exc):
             message='模型没有返回可追溯到所选文档的本体。'
         write_state(path,token,status='FAILED',stage='构建失败',error=message)

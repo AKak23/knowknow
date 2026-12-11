@@ -21,7 +21,12 @@ function markThread(o = {}) {
   const el = activeEl(); if (!el) return;
   (o.ents || []).forEach(id => $$(`.ent[data-id="${id}"]`, el).forEach(b => b.classList.add('on')));
   if (o.concept) $$(`.ctag[data-id="${o.concept}"]`, el).forEach(b => b.classList.add('on'));
-  if (o.chunk) $$(`.cite[data-id="${o.chunk}"]`, el).forEach(b => { b.classList.add('on'); b.closest('.dep')?.classList.add('on'); });
+  if (o.chunk) $$(`.cite[data-id="${o.chunk}"]`, el).forEach(b => {
+    const selected = STATE.citationQuote;
+    if (selected?.id === o.chunk && b.dataset.quote && b.dataset.quote !== selected.text) return;
+    b.classList.add('on');
+    b.closest('.dep')?.classList.add('on');
+  });
   if (o.path) $$(`.dep[data-path="${o.path}"],.dep[data-also="${o.path}"]`, el).forEach(d => d.classList.add('on'));
 }
 function flash(el) { if (!el) return; el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); }
@@ -111,6 +116,7 @@ function focusChunk(cid, from) {
     scene({ groups: ents.map(id => [['n', id]]), camera: true, replay: true, overlay: { note: `${I('quote', 's')}该片段提到这些对象，但对应关系尚未进入本体` } });
   }
   STATE.selChunk = cid; STATE.sel = { kind: 'chunk', id: cid };
+  STATE.selPath = A?.paths.find(id => PATHS[id].chunks.includes(cid)) || null;
   if (A && A.chunks.includes(cid)) STATE.tab = 'evidence'; else STATE.tab = 'detail';
   if (!STATE.inspOpen) STATE.inspOpen = true;
   renderInspector(); markThread({ chunk: cid });
@@ -149,6 +155,7 @@ function cyclePath(dir) {
 
 /* ---------- change proposals (file upload or chat correction) ---------- */
 function refreshScopeLabels() {
+  updateSend();
   const s = $('#cscope'); if (!s) return;
   s.textContent = scopeText(); s.closest('button').hidden = !STATE.scope;
   const label = $('#composer [data-act="at-agent"]');
@@ -188,10 +195,33 @@ function revealTarget(id) {
 }
 
 /* ---------- pages ---------- */
-function copyTurn(tid) {
+async function copyTurn(tid) {
   const el = $(`#${tid} .abody`); if (!el) return;
   const text = el.querySelector('.synthesis-answer')?.innerText || [...el.querySelectorAll('.lead,.dep p,.gap p')].map(x => x.innerText.replace(/\s+/g, ' ')).join('\n');
-  (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(() => toast('已复制回答'), () => toast('复制失败，请手动选择文本'));
+  let copied = false;
+  if (navigator.clipboard) {
+    try {
+      await navigator.clipboard.writeText(text);
+      copied = true;
+    } catch {
+      // The browser may still allow copying a selection from a click.
+    }
+  }
+  if (!copied) {
+    const previousFocus = document.activeElement;
+    const field = document.createElement('textarea');
+    field.value = text;
+    field.style.cssText = 'position:fixed;left:-10000px;top:0';
+    document.body.append(field);
+    try {
+      field.select();
+      copied = document.execCommand('copy');
+    } finally {
+      field.remove();
+      previousFocus?.focus({preventScroll:true});
+    }
+  }
+  toast(copied ? '已复制回答' : '复制失败，请手动选择文本');
 }
 
 /* ---------- conversations & projects ---------- */
@@ -230,7 +260,12 @@ function openChat(id, opts = {}) {
   syncCanvas(c);
   renderSide(); renderTop(); refreshScopeLabels();
   if (c.turns.length) {
-    requestAnimationFrame(() => { $('#scroll').scrollTop = c.scrollTop ?? $('#scroll').scrollHeight; });
+    requestAnimationFrame(() => {
+      if (c !== curChat()) return;
+      const pending = bodyOf(c.turns.at(-1))?.querySelector('[data-intake]');
+      const scroller = $('#scroll');
+      scroller.scrollTop = c.scrollTop ?? (pending ? scroller.scrollTop + pending.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 12 : scroller.scrollHeight);
+    });
   }
   if (!c.turns.length && !opts.noFocus) $('#q').focus();
 }
@@ -261,7 +296,7 @@ function titleChat(c, q) { if (c && c.title === '新对话') { c.title = q.lengt
 /* ---------- sidebar list ---------- */
 function chatRow(c) {
   const on = c.id === STATE.chatId && STATE.view === 'chat';
-  const running = false;
+  const running = c.turns.some(t => t.serviceRequest && !t.done);
   return `<div class="hrow${on ? ' on' : ''}${c.flash ? ' moved' : ''}" data-chat="${c.id}">
     <button class="hi${on ? ' on' : ''}" draggable="true" data-act="chat" data-id="${c.id}" ${on ? 'aria-current="true"' : ''}>${running ? '<span class="spin" aria-label="构建中"></span>' : c.unread ? '<i class="udot" aria-label="有新结果"></i>' : ''}<span class="ell">${esc(c.title)}</span><small>${esc(c.when)}</small></button>
     <button class="chat-delete" data-act="delete-chat" data-id="${esc(c.id)}" aria-label="删除会话：${esc(c.title)}" title="删除会话">${I('trash', 's')}</button>

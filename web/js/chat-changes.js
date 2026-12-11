@@ -8,8 +8,7 @@ function parseNodeRename(text){
   if(!m||!/(?:改名|更名|重命名|改成|改为|修改为|更改为|名称.{0,2}为|名字.{0,2}为)/.test(text))return null;
   return {layer:{概念:'concepts',实例:'instances'}[m[1]],old:m[2].trim(),name:m[3].trim()};
 }
-function renameReview(text,owner,version,chat){
-  const intent=parseNodeRename(text);
+function renameReview(text,owner,version,chat,intent=parseNodeRename(text)){
   const ds=DATASETS[chatDataset(chat,owner)];
   if(!ds||!intent)throw Error('请使用“把概念「原名」改为「新名」”或“把实例「原名」改为「新名」”。');
   const choices=[];

@@ -5,6 +5,7 @@ import base64
 import json
 import mimetypes
 import re
+import socket
 import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -13,10 +14,40 @@ from backend import store, documents, ontology, retrieval, ontology_service, nat
 
 WEB=store.ROOT/'web'
 FILE_LIMIT=16*1024**2
+LOCAL_DOMAIN = 'knowknow.cmit.cmcc'
+
+
+def browser_url(port):
+    try:
+        if set(socket.gethostbyname_ex(LOCAL_DOMAIN)[2]) == {'127.0.0.1'}:
+            return f'http://{LOCAL_DOMAIN}:{port}/'
+    except OSError:
+        pass
+    return f'http://127.0.0.1:{port}/'
 
 
 class Handler(BaseHTTPRequestHandler):
+    def query_event(self, event):
+        self.wfile.write((store.dumps(event)+'\n').encode())
+        self.wfile.flush()
+
+    def start_query_stream(self):
+        self.send_response(200)
+        self.send_header('Content-Type','application/x-ndjson; charset=utf-8')
+        self.send_header('Cache-Control','no-store')
+        self.send_header('Connection','close')
+        self.end_headers()
+        self.close_connection = True
+        self.query_stream = True
+
+    def query_progress(self, stage, **detail):
+        if self.query_stream:
+            self.query_event(dict(type='progress', stage=stage, **detail))
+
     def reply(self, status, raw, mime='application/json; charset=utf-8', **headers):
+        if self.query_stream:
+            data = json.loads(raw)
+            return self.query_event(dict(type='error', error=data['error']))
         self.send_response(status)
         self.send_header('Content-Type',mime)
         self.send_header('Content-Length',str(len(raw)))
@@ -28,8 +59,9 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(raw)
 
     def handle_one(self, post=False):
+        self.query_stream = False
         path=unquote(urlsplit(self.path).path)
-        if self.headers.get('Host','').split(':')[0] not in ('127.0.0.1','localhost'):
+        if self.headers.get('Host','').split(':')[0].lower() not in ('127.0.0.1','localhost',LOCAL_DOMAIN):
             return self.reply(403,b'Local host required','text/plain')
         try:
             if not post and not path.startswith('/api/'):
@@ -66,9 +98,27 @@ class Handler(BaseHTTPRequestHandler):
                     embeddings = vector_index.prepare(doc,cfg)
                 except vector_index.VectorError as err:
                     vector_error = str(err)
+            if post and path=='/api/edit-intent':
+                from backend.model_changes import edit_intent
+                return self.reply(200,store.dumps(edit_intent(data)).encode())
+            if post and path=='/api/material' and data.get('owner') and data.get('preview'):
+                from backend.model_changes import material_preview
+                return self.reply(200,store.dumps(material_preview(self.server.db,data)).encode())
             if post and path in ('/api/model-build','/api/model-status'):
                 result=(self.server.jobs.submit(data) if path.endswith('build') else self.server.jobs.status(data['token']))
                 return self.reply(200,store.dumps(result).encode())
+            change_data=data if post else None
+            direct_material=post and data.get('owner') and (path=='/api/material' or
+                (path=='/api/chat-update' and data.get('api')=='material' and data.get('mode') in ('local','publish')))
+            if direct_material and 'selected' not in data and not data.get('proposal'):
+                # Direct API calls may omit review. Legacy checked selections retain
+                # their original ordering. Replays return their stored result below.
+                with store.connection(self.server.db) as db:
+                    saved=db.execute('SELECT 1 FROM requests WHERE id=?',(data.get('requestId'),)).fetchone()
+                if not saved:
+                    from backend.model_changes import material_preview
+                    review=material_preview(self.server.db,data)
+                    change_data=dict(data,proposal=review['proposal'])
             with store.connection(self.server.db,post and path not in ('/api/query','/api/vector-search','/api/wiki','/api/project-search','/api/file-impact')) as db:
                 if not post and path=='/api/health':
                     result={'status':'ok','app':'knowknow-workbench','database':str(self.server.db.resolve())}
@@ -87,6 +137,8 @@ class Handler(BaseHTTPRequestHandler):
                     if self.server.jobs.use_demos:
                         from backend.demo_support import sample_questions
                         result['demoQuestions']=sample_questions(db)
+                        template=result['graphs'].get('o1',store.SEED['graphs']['o1'])
+                        result['broadbandScopes']=[[n['id'],n['name'],True] for n in template['instances'] if n['type']=='scenario']
                 elif not post and path.startswith('/api/original/'):
                     r=db.execute('SELECT data,original FROM docs WHERE id=?',(path.split('/')[-1],)).fetchone()
                     if not r or r['original'] is None:
@@ -123,16 +175,17 @@ class Handler(BaseHTTPRequestHandler):
                 elif post and path=='/api/service-status':
                     result=ontology_service.poll(db,data['token'])
                 elif post and path=='/api/query':
+                    if self.headers.get('Accept') == 'application/x-ndjson':
+                        self.start_query_stream()
+                    self.query_progress('context')
                     private=chat_updates.snapshots(db,data.get('chat'),data['scopes'],data.get('drafts')) if data.get('chat') else {}
                     query,history=chat_context.prepare(db,data,private)
+                    self.query_progress('retrieving')
                     result=retrieval.query(db,dict(data,question=query),private)
+                    self.query_progress('evidence', count=len({r['chunk'] for r in result['results']}))
                     if query!=data['question'].strip():
                         result['contextQuery']=query
                     result['private']=bool(private)
-                    backup=None
-                    if not private and self.server.jobs.use_demos and result.get('modelGraph'):
-                        from backend.demo_support import answer_backup
-                        backup=answer_backup(db,data['question'],result)
                 elif post and path=='/api/trial':
                     db.execute('SAVEPOINT trial')
                     info=ontology.material_change(db,data)
@@ -150,7 +203,7 @@ class Handler(BaseHTTPRequestHandler):
                         if db.execute("SELECT 1 FROM records WHERE kind='deleted-ontology' AND id=?",(result.get('id'),)).fetchone():
                             raise store.Conflict('该提交创建或更新的本体已删除')
                     else:
-                        result=action(db,data)
+                        result=action(db,change_data)
                         if key:
                             db.execute('INSERT INTO requests VALUES(?,?,?)',(key,store.dumps(data),store.dumps(result)))
                 elif post and path=='/api/file-impact':
@@ -167,13 +220,20 @@ class Handler(BaseHTTPRequestHandler):
                     result={'rev':store.record(db,data['kind'],data['id'],data['rev'],data['data'])}
                 else:
                     return self.reply(404,b'{"error":"Unknown endpoint"}')
-            if path=='/api/query' and result.get('modelGraph'):
+            if path=='/api/query':
                 from backend.model_qa import synthesize
-                synthesize(data['question'],result,timeout=12 if backup else 60,history=history)
-                if backup and not (result.get('claims') or result.get('sections')):
-                    result=backup
-                    result['reviewedFallback']=True
-                    result['modelNotice']='本次使用已核验的演示回答，引文已匹配当前材料。'
+                result['source']=synthesize(data['question'],result,timeout=60,history=history,progress=self.query_progress)
+                if result['source']=='gateway-failed' and self.server.jobs.use_demos and not private and not data.get('drafts'):
+                    from backend.demo_support import preset_answer
+                    with store.connection(self.server.db) as db:
+                        backup=preset_answer(db,query,data['scopes'])
+                    if backup and backup['versions']==result['versions']:
+                        result=dict(backup,preset=True,source='reviewed-fallback',private=False,
+                                    modelNotice='模型网关访问失败，本次显示已核验回答及其原文。')
+                        if query!=data['question'].strip():
+                            result['contextQuery']=query
+            if self.query_stream:
+                return self.query_event(dict(type='answer', answer=result))
             self.reply(200,store.dumps(result).encode())
         except (BrokenPipeError, ConnectionResetError):
             return
@@ -219,7 +279,7 @@ def main():
                     health=json.load(response)
                 if health.get('app')=='knowknow-workbench' and health.get('database')==str(path.resolve()):
                     import webbrowser
-                    webbrowser.open(url)
+                    webbrowser.open(browser_url(args.port))
                     return
             except (OSError,ValueError):
                 pass
@@ -227,7 +287,8 @@ def main():
     with httpd as server:
         server.db=path
         server.jobs=native_build.Jobs(path,demos)
-        url=f'http://127.0.0.1:{server.server_port}/'
+        server.jobs.resume_pending()
+        url=browser_url(server.server_port)
         print(f'KnowKnow 工作台 {url}\n数据文件 {path}\n按 Ctrl+C 停止。',flush=True)
         if args.open:
             import webbrowser

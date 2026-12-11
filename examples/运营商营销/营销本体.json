@@ -1,0 +1,1021 @@
+{
+  "ontology": {
+    "id": "o_9267253c49a94687b5ecaf91f33625b8",
+    "name": "青禾通信 · 套餐与流量营销",
+    "owner": "本地用户",
+    "desc": "从长文本中抽取的通用本体结构",
+    "version": 3,
+    "template": "KnowKnow 自动构建",
+    "engine": "evidence_first",
+    "model": "kimi-for-coding",
+    "updated": "2026-12-07T10:58:43+08:00",
+    "concepts": 5,
+    "instances": 22,
+    "relations": 19,
+    "docs": 4,
+    "status": "ready"
+  },
+  "graph": {
+    "concepts": [
+      {
+        "id": "type_eb1b4ad8f5236ce4b649a5b3",
+        "name": "客户",
+        "type": "data",
+        "attrs": [
+          "年龄",
+          "月流量用量",
+          "月语音用量",
+          "月预算",
+          "临时周末增量（GB）",
+          "号码状态",
+          "本周加包订购情况"
+        ],
+        "chunks": [
+          "c_f96216de85c84ed0b1534b74ac3247d8",
+          "c_695c8cf89ed64d11a5f9665927247a2e"
+        ],
+        "def": "咨询记录中可识别的虚构客户。",
+        "u": 0.1,
+        "v": 0.5
+      },
+      {
+        "id": "type_adef90a05ea2f8531b02c8e3",
+        "name": "客群",
+        "type": "data",
+        "attrs": [
+          "划分依据"
+        ],
+        "chunks": [
+          "c_62614d91c941478bb75d8f7afe799603",
+          "c_f96216de85c84ed0b1534b74ac3247d8",
+          "c_695c8cf89ed64d11a5f9665927247a2e",
+          "c_d8f52819a71540e7aea7427341b4948f"
+        ],
+        "def": "依据客户用量、预算、共享人数和使用时段划分的推荐对象。",
+        "u": 0.3,
+        "v": 0.5
+      },
+      {
+        "id": "type_beac225b4cf12bde4efc1afc",
+        "name": "套餐",
+        "type": "data",
+        "attrs": [
+          "月费",
+          "国内通用流量",
+          "国内语音",
+          "家庭共享权益",
+          "可绑定副卡上限（张）"
+        ],
+        "chunks": [
+          "c_10a52589620444aea62ddfe72f339d5d",
+          "c_8ad6e84287d246eaa17cd66ca10033f6",
+          "c_62614d91c941478bb75d8f7afe799603",
+          "c_695c8cf89ed64d11a5f9665927247a2e",
+          "c_563262b2d8fa4d1f95853a1e0531badd",
+          "c_d8f52819a71540e7aea7427341b4948f"
+        ],
+        "def": "号码可选择的主套餐，包含按月收取的月费、流量和通话权益。",
+        "u": 0.5,
+        "v": 0.5
+      },
+      {
+        "id": "type_9f0a5e2800de599d9e140ed2",
+        "name": "加包",
+        "type": "data",
+        "attrs": [
+          "单次费用（元）",
+          "国内通用流量（GB）",
+          "自动续订",
+          "有效期截止",
+          "每周限购（份）"
+        ],
+        "chunks": [
+          "c_563262b2d8fa4d1f95853a1e0531badd",
+          "c_75a80771ba574d9482fce42b4a1548ef",
+          "c_d8f52819a71540e7aea7427341b4948f",
+          "c_695c8cf89ed64d11a5f9665927247a2e"
+        ],
+        "def": "在兼容主套餐上另行订购的流量产品。",
+        "u": 0.7,
+        "v": 0.5
+      },
+      {
+        "id": "category_3d8e6d5c97c18fa782655043",
+        "name": "业务规则",
+        "type": "rule",
+        "attrs": [
+          "说明"
+        ],
+        "chunks": [
+          "c_10a52589620444aea62ddfe72f339d5d",
+          "c_8ad6e84287d246eaa17cd66ca10033f6",
+          "c_563262b2d8fa4d1f95853a1e0531badd",
+          "c_75a80771ba574d9482fce42b4a1548ef",
+          "c_62614d91c941478bb75d8f7afe799603",
+          "c_d8f52819a71540e7aea7427341b4948f",
+          "c_27b1fd8e6b67482198471b23cd793ded"
+        ],
+        "def": "核对资格、有效期、预算或订购意愿的业务要求。",
+        "u": 0.9,
+        "v": 0.5
+      }
+    ],
+    "instances": [
+      {
+        "id": "inst_fcb92d4d33396504f997f91b",
+        "name": "轻享套餐",
+        "type": "data",
+        "concept": "type_beac225b4cf12bde4efc1afc",
+        "props": {
+          "月费": 29,
+          "国内通用流量": 8,
+          "国内语音": 200,
+          "家庭共享权益": false
+        },
+        "propChunks": {
+          "月费": [
+            "c_10a52589620444aea62ddfe72f339d5d"
+          ],
+          "国内通用流量": [
+            "c_10a52589620444aea62ddfe72f339d5d"
+          ],
+          "国内语音": [
+            "c_10a52589620444aea62ddfe72f339d5d"
+          ],
+          "家庭共享权益": [
+            "c_10a52589620444aea62ddfe72f339d5d"
+          ]
+        },
+        "chunks": [
+          "c_10a52589620444aea62ddfe72f339d5d",
+          "c_695c8cf89ed64d11a5f9665927247a2e"
+        ],
+        "u": 0.08333333333333333,
+        "v": 0.125
+      },
+      {
+        "id": "inst_a330199c39fff31971482e7c",
+        "name": "畅游套餐",
+        "type": "data",
+        "concept": "type_beac225b4cf12bde4efc1afc",
+        "props": {
+          "月费": 59,
+          "国内通用流量": 50,
+          "国内语音": 100,
+          "家庭共享权益": false
+        },
+        "propChunks": {
+          "月费": [
+            "c_10a52589620444aea62ddfe72f339d5d",
+            "c_8ad6e84287d246eaa17cd66ca10033f6"
+          ],
+          "国内通用流量": [
+            "c_10a52589620444aea62ddfe72f339d5d",
+            "c_8ad6e84287d246eaa17cd66ca10033f6"
+          ],
+          "国内语音": [
+            "c_10a52589620444aea62ddfe72f339d5d",
+            "c_8ad6e84287d246eaa17cd66ca10033f6"
+          ],
+          "家庭共享权益": [
+            "c_8ad6e84287d246eaa17cd66ca10033f6"
+          ]
+        },
+        "chunks": [
+          "c_10a52589620444aea62ddfe72f339d5d",
+          "c_8ad6e84287d246eaa17cd66ca10033f6"
+        ],
+        "u": 0.25,
+        "v": 0.125
+      },
+      {
+        "id": "inst_f64f86e4a4073b071fe9a0f8",
+        "name": "合家套餐",
+        "type": "data",
+        "concept": "type_beac225b4cf12bde4efc1afc",
+        "props": {
+          "月费": 99,
+          "国内通用流量": 80,
+          "国内语音": 400,
+          "家庭共享权益": true,
+          "可绑定副卡上限（张）": 2
+        },
+        "propChunks": {
+          "月费": [
+            "c_8ad6e84287d246eaa17cd66ca10033f6"
+          ],
+          "国内通用流量": [
+            "c_8ad6e84287d246eaa17cd66ca10033f6"
+          ],
+          "国内语音": [
+            "c_8ad6e84287d246eaa17cd66ca10033f6"
+          ],
+          "家庭共享权益": [
+            "c_8ad6e84287d246eaa17cd66ca10033f6"
+          ],
+          "可绑定副卡上限（张）": [
+            "c_8ad6e84287d246eaa17cd66ca10033f6"
+          ]
+        },
+        "chunks": [
+          "c_8ad6e84287d246eaa17cd66ca10033f6"
+        ],
+        "u": 0.4166666666666667,
+        "v": 0.125
+      },
+      {
+        "id": "inst_b6d69509ec3de066c47d84aa",
+        "name": "小岑",
+        "type": "data",
+        "concept": "type_eb1b4ad8f5236ce4b649a5b3",
+        "props": {
+          "年龄": 21,
+          "月流量用量": 42,
+          "月语音用量": 60,
+          "月预算": 65
+        },
+        "propChunks": {
+          "年龄": [
+            "c_f96216de85c84ed0b1534b74ac3247d8"
+          ],
+          "月流量用量": [
+            "c_f96216de85c84ed0b1534b74ac3247d8"
+          ],
+          "月语音用量": [
+            "c_f96216de85c84ed0b1534b74ac3247d8"
+          ],
+          "月预算": [
+            "c_f96216de85c84ed0b1534b74ac3247d8"
+          ]
+        },
+        "chunks": [
+          "c_f96216de85c84ed0b1534b74ac3247d8"
+        ],
+        "u": 0.5833333333333334,
+        "v": 0.125
+      },
+      {
+        "id": "inst_116caf3cf90fdb219f6fb1d6",
+        "name": "周叔",
+        "type": "data",
+        "concept": "type_eb1b4ad8f5236ce4b649a5b3",
+        "props": {
+          "年龄": 63,
+          "月流量用量": 42,
+          "月语音用量": 60,
+          "月预算": 65
+        },
+        "propChunks": {
+          "年龄": [
+            "c_f96216de85c84ed0b1534b74ac3247d8"
+          ],
+          "月流量用量": [
+            "c_f96216de85c84ed0b1534b74ac3247d8"
+          ],
+          "月语音用量": [
+            "c_f96216de85c84ed0b1534b74ac3247d8"
+          ],
+          "月预算": [
+            "c_f96216de85c84ed0b1534b74ac3247d8"
+          ]
+        },
+        "chunks": [
+          "c_f96216de85c84ed0b1534b74ac3247d8"
+        ],
+        "u": 0.75,
+        "v": 0.125
+      },
+      {
+        "id": "inst_86e6fd3878faacb9b223a2cc",
+        "name": "小夏",
+        "type": "data",
+        "concept": "type_eb1b4ad8f5236ce4b649a5b3",
+        "props": {
+          "年龄": 21,
+          "月流量用量": 6,
+          "月语音用量": 150,
+          "月预算": 35
+        },
+        "propChunks": {
+          "年龄": [
+            "c_f96216de85c84ed0b1534b74ac3247d8"
+          ],
+          "月流量用量": [
+            "c_f96216de85c84ed0b1534b74ac3247d8"
+          ],
+          "月语音用量": [
+            "c_f96216de85c84ed0b1534b74ac3247d8"
+          ],
+          "月预算": [
+            "c_f96216de85c84ed0b1534b74ac3247d8"
+          ]
+        },
+        "chunks": [
+          "c_f96216de85c84ed0b1534b74ac3247d8"
+        ],
+        "u": 0.9166666666666666,
+        "v": 0.125
+      },
+      {
+        "id": "inst_a03b38fb1ca50cbaf4c2ca4e",
+        "name": "许女士",
+        "type": "data",
+        "concept": "type_eb1b4ad8f5236ce4b649a5b3",
+        "props": {
+          "年龄": 38,
+          "月流量用量": 65,
+          "月语音用量": 300,
+          "月预算": 105
+        },
+        "propChunks": {
+          "年龄": [
+            "c_695c8cf89ed64d11a5f9665927247a2e"
+          ],
+          "月流量用量": [
+            "c_695c8cf89ed64d11a5f9665927247a2e"
+          ],
+          "月语音用量": [
+            "c_695c8cf89ed64d11a5f9665927247a2e"
+          ],
+          "月预算": [
+            "c_695c8cf89ed64d11a5f9665927247a2e"
+          ]
+        },
+        "chunks": [
+          "c_695c8cf89ed64d11a5f9665927247a2e"
+        ],
+        "u": 0.08333333333333333,
+        "v": 0.375
+      },
+      {
+        "id": "inst_e24b7498229cc047d7e66358",
+        "name": "阿原",
+        "type": "data",
+        "concept": "type_eb1b4ad8f5236ce4b649a5b3",
+        "props": {
+          "年龄": 46,
+          "月预算": 40,
+          "临时周末增量（GB）": 8,
+          "号码状态": "正常在网",
+          "本周加包订购情况": "尚未订购"
+        },
+        "propChunks": {
+          "年龄": [
+            "c_695c8cf89ed64d11a5f9665927247a2e"
+          ],
+          "月预算": [
+            "c_695c8cf89ed64d11a5f9665927247a2e"
+          ],
+          "临时周末增量（GB）": [
+            "c_695c8cf89ed64d11a5f9665927247a2e"
+          ],
+          "号码状态": [
+            "c_695c8cf89ed64d11a5f9665927247a2e"
+          ],
+          "本周加包订购情况": [
+            "c_695c8cf89ed64d11a5f9665927247a2e"
+          ]
+        },
+        "chunks": [
+          "c_695c8cf89ed64d11a5f9665927247a2e"
+        ],
+        "u": 0.25,
+        "v": 0.375
+      },
+      {
+        "id": "inst_61879b8e90ecd25ff10c9f93",
+        "name": "通勤视频客群",
+        "type": "data",
+        "concept": "type_adef90a05ea2f8531b02c8e3",
+        "props": {
+          "划分依据": "通勤视频客群为单人使用、日常月流量超过 8 GB 且不超过 50 GB、月语音不超过 100 分钟的客户。"
+        },
+        "propChunks": {
+          "划分依据": [
+            "c_62614d91c941478bb75d8f7afe799603"
+          ]
+        },
+        "chunks": [
+          "c_f96216de85c84ed0b1534b74ac3247d8",
+          "c_62614d91c941478bb75d8f7afe799603"
+        ],
+        "u": 0.4166666666666667,
+        "v": 0.375
+      },
+      {
+        "id": "inst_6dd971628c263a55d5886f35",
+        "name": "轻量通话客群",
+        "type": "data",
+        "concept": "type_adef90a05ea2f8531b02c8e3",
+        "props": {
+          "划分依据": "轻量通话客群为单人使用、日常月流量不超过 8 GB、月语音不超过 200 分钟且重视控制月费的客户。"
+        },
+        "propChunks": {
+          "划分依据": [
+            "c_62614d91c941478bb75d8f7afe799603"
+          ]
+        },
+        "chunks": [
+          "c_695c8cf89ed64d11a5f9665927247a2e",
+          "c_62614d91c941478bb75d8f7afe799603"
+        ],
+        "u": 0.5833333333333334,
+        "v": 0.375
+      },
+      {
+        "id": "inst_8ba1c8494496afcc69e02cd9",
+        "name": "家庭共享客群",
+        "type": "data",
+        "concept": "type_adef90a05ea2f8531b02c8e3",
+        "props": {
+          "划分依据": "家庭共享客群有两至三个号码需要共享，合计月流量不超过 80 GB，合计月语音不超过 400 分钟。"
+        },
+        "propChunks": {
+          "划分依据": [
+            "c_d8f52819a71540e7aea7427341b4948f"
+          ]
+        },
+        "chunks": [
+          "c_695c8cf89ed64d11a5f9665927247a2e",
+          "c_d8f52819a71540e7aea7427341b4948f"
+        ],
+        "u": 0.75,
+        "v": 0.375
+      },
+      {
+        "id": "inst_73cabcb240366cd60e624f8b",
+        "name": "临时周末增量客群",
+        "type": "data",
+        "concept": "type_adef90a05ea2f8531b02c8e3",
+        "props": {
+          "划分依据": "临时周末增量客群平时的主套餐够用，仅在一个周末额外需要不超过 10 GB 的流量。"
+        },
+        "propChunks": {
+          "划分依据": [
+            "c_d8f52819a71540e7aea7427341b4948f"
+          ]
+        },
+        "chunks": [
+          "c_695c8cf89ed64d11a5f9665927247a2e",
+          "c_d8f52819a71540e7aea7427341b4948f"
+        ],
+        "u": 0.9166666666666666,
+        "v": 0.375
+      },
+      {
+        "id": "rule_dbed835014b392075cc7799f",
+        "name": "合家套餐副卡绑定上限",
+        "type": "rule",
+        "concept": "category_3d8e6d5c97c18fa782655043",
+        "props": {
+          "说明": "合家套餐支持家庭共享：一张主卡可绑定至多两张副卡，三张卡共用同一份 80 GB 流量和 400 分钟语音。"
+        },
+        "propChunks": {
+          "说明": [
+            "c_8ad6e84287d246eaa17cd66ca10033f6"
+          ]
+        },
+        "chunks": [
+          "c_8ad6e84287d246eaa17cd66ca10033f6"
+        ],
+        "scopeConcepts": [
+          "type_beac225b4cf12bde4efc1afc"
+        ],
+        "u": 0.08333333333333333,
+        "v": 0.625
+      },
+      {
+        "id": "rule_f7c0dc467bc2b0ff337050cc",
+        "name": "号码状态要求",
+        "type": "rule",
+        "concept": "category_3d8e6d5c97c18fa782655043",
+        "props": {
+          "说明": "申请号码须为正常在网状态。"
+        },
+        "propChunks": {
+          "说明": [
+            "c_563262b2d8fa4d1f95853a1e0531badd"
+          ]
+        },
+        "chunks": [
+          "c_563262b2d8fa4d1f95853a1e0531badd"
+        ],
+        "scopeConcepts": [
+          "type_9f0a5e2800de599d9e140ed2"
+        ],
+        "u": 0.25,
+        "v": 0.625
+      },
+      {
+        "id": "rule_90b458d9759262e7eb183690",
+        "name": "有效期规则",
+        "type": "rule",
+        "concept": "category_3d8e6d5c97c18fa782655043",
+        "props": {
+          "说明": "周末加油包自开通当周的周六零时至周日二十四时有效；在周末中途开通的，自开通时起至当周周日二十四时有效。"
+        },
+        "propChunks": {
+          "说明": [
+            "c_75a80771ba574d9482fce42b4a1548ef"
+          ]
+        },
+        "chunks": [
+          "c_75a80771ba574d9482fce42b4a1548ef"
+        ],
+        "scopeConcepts": [
+          "type_9f0a5e2800de599d9e140ed2"
+        ],
+        "u": 0.4166666666666667,
+        "v": 0.625
+      },
+      {
+        "id": "rule_9f0a5e2800de599d9e140ed2",
+        "name": "流量清零规则",
+        "type": "rule",
+        "concept": "category_3d8e6d5c97c18fa782655043",
+        "props": {
+          "说明": "剩余流量到期清零，不结转。"
+        },
+        "propChunks": {
+          "说明": [
+            "c_75a80771ba574d9482fce42b4a1548ef"
+          ]
+        },
+        "chunks": [
+          "c_75a80771ba574d9482fce42b4a1548ef"
+        ],
+        "scopeConcepts": [
+          "type_9f0a5e2800de599d9e140ed2"
+        ],
+        "u": 0.5833333333333334,
+        "v": 0.625
+      },
+      {
+        "id": "rule_9b9d4635b32f5a776159b4e7",
+        "name": "禁止自动续订",
+        "type": "rule",
+        "concept": "category_3d8e6d5c97c18fa782655043",
+        "props": {
+          "说明": "周末加油包为一次性订购，不自动续订。"
+        },
+        "propChunks": {
+          "说明": [
+            "c_75a80771ba574d9482fce42b4a1548ef"
+          ]
+        },
+        "chunks": [
+          "c_75a80771ba574d9482fce42b4a1548ef"
+        ],
+        "scopeConcepts": [
+          "type_9f0a5e2800de599d9e140ed2"
+        ],
+        "u": 0.75,
+        "v": 0.625
+      },
+      {
+        "id": "rule_8aa2e2c0da740841b0ae1084",
+        "name": "每周限购阈值",
+        "type": "rule",
+        "concept": "category_3d8e6d5c97c18fa782655043",
+        "props": {
+          "说明": "每个号码每周限购一份。"
+        },
+        "propChunks": {
+          "说明": [
+            "c_75a80771ba574d9482fce42b4a1548ef"
+          ]
+        },
+        "chunks": [
+          "c_75a80771ba574d9482fce42b4a1548ef"
+        ],
+        "scopeConcepts": [
+          "type_9f0a5e2800de599d9e140ed2"
+        ],
+        "u": 0.9166666666666666,
+        "v": 0.625
+      },
+      {
+        "id": "rule_d83f91af68f1d1bf21fe2f0c",
+        "name": "需求核对流程",
+        "type": "rule",
+        "concept": "category_3d8e6d5c97c18fa782655043",
+        "props": {
+          "说明": "先核对客户明确提出的需求，再检查产品权益和费用。"
+        },
+        "propChunks": {
+          "说明": [
+            "c_62614d91c941478bb75d8f7afe799603"
+          ]
+        },
+        "chunks": [
+          "c_62614d91c941478bb75d8f7afe799603"
+        ],
+        "scopeConcepts": [
+          "type_adef90a05ea2f8531b02c8e3"
+        ],
+        "u": 0.08333333333333333,
+        "v": 0.875
+      },
+      {
+        "id": "rule_ed6f026d5b14dabab0360040",
+        "name": "预算硬约束",
+        "type": "rule",
+        "concept": "category_3d8e6d5c97c18fa782655043",
+        "props": {
+          "说明": "预算是硬约束。 若满足用量的候选方案超过预算，应说明差额，并询问客户能否调整预算或需求。"
+        },
+        "propChunks": {
+          "说明": [
+            "c_27b1fd8e6b67482198471b23cd793ded"
+          ]
+        },
+        "chunks": [
+          "c_27b1fd8e6b67482198471b23cd793ded"
+        ],
+        "scopeConcepts": [
+          "type_adef90a05ea2f8531b02c8e3"
+        ],
+        "u": 0.25,
+        "v": 0.875
+      },
+      {
+        "id": "rule_ddd33e652d68bbd7e8eea07f",
+        "name": "待确认禁止订购",
+        "type": "rule",
+        "concept": "category_3d8e6d5c97c18fa782655043",
+        "props": {
+          "说明": "预算或办理资格待确认时，只说明可选方案和待核实事项，客户确认前不订购。"
+        },
+        "propChunks": {
+          "说明": [
+            "c_27b1fd8e6b67482198471b23cd793ded"
+          ]
+        },
+        "chunks": [
+          "c_27b1fd8e6b67482198471b23cd793ded"
+        ],
+        "scopeConcepts": [
+          "type_adef90a05ea2f8531b02c8e3"
+        ],
+        "u": 0.4166666666666667,
+        "v": 0.875
+      },
+      {
+        "id": "inst_2a657ec52dc14d92a6ae727b38cb1253",
+        "type": "data",
+        "concept": "type_9f0a5e2800de599d9e140ed2",
+        "name": "周末加油包",
+        "props": {
+          "单次费用（元）": 9,
+          "国内通用流量（GB）": 10,
+          "自动续订": "否",
+          "有效期截止": "当周周日二十四时",
+          "每周限购（份）": 1
+        },
+        "propChunks": {
+          "单次费用（元）": [
+            "c_563262b2d8fa4d1f95853a1e0531badd"
+          ],
+          "国内通用流量（GB）": [
+            "c_563262b2d8fa4d1f95853a1e0531badd"
+          ],
+          "自动续订": [
+            "c_75a80771ba574d9482fce42b4a1548ef"
+          ],
+          "有效期截止": [
+            "c_75a80771ba574d9482fce42b4a1548ef"
+          ],
+          "每周限购（份）": [
+            "c_75a80771ba574d9482fce42b4a1548ef"
+          ]
+        },
+        "chunks": [
+          "c_563262b2d8fa4d1f95853a1e0531badd",
+          "c_75a80771ba574d9482fce42b4a1548ef"
+        ],
+        "u": 0.5833333333333334,
+        "v": 0.875
+      }
+    ],
+    "schema": [
+      {
+        "id": "schema_3f0f4ba6db1940148fb1705b00784330",
+        "source": "type_eb1b4ad8f5236ce4b649a5b3",
+        "target": "type_adef90a05ea2f8531b02c8e3",
+        "label": "属于",
+        "chunks": [
+          "c_f96216de85c84ed0b1534b74ac3247d8",
+          "c_695c8cf89ed64d11a5f9665927247a2e"
+        ]
+      },
+      {
+        "id": "schema_263a8cf1beb1496c8d9736c82b53483a",
+        "source": "type_adef90a05ea2f8531b02c8e3",
+        "target": "type_beac225b4cf12bde4efc1afc",
+        "label": "优先推荐",
+        "chunks": [
+          "c_62614d91c941478bb75d8f7afe799603",
+          "c_d8f52819a71540e7aea7427341b4948f"
+        ]
+      },
+      {
+        "id": "schema_e1e6106b7f844f18b422ed667b44a9e3",
+        "source": "type_adef90a05ea2f8531b02c8e3",
+        "target": "type_9f0a5e2800de599d9e140ed2",
+        "label": "优先核对资格",
+        "chunks": [
+          "c_d8f52819a71540e7aea7427341b4948f"
+        ]
+      },
+      {
+        "id": "schema_ed9b197ffb6940d39974bd266eff3259",
+        "source": "type_eb1b4ad8f5236ce4b649a5b3",
+        "target": "type_beac225b4cf12bde4efc1afc",
+        "label": "现用",
+        "chunks": [
+          "c_695c8cf89ed64d11a5f9665927247a2e"
+        ]
+      },
+      {
+        "id": "schema_950df891239e404b952421127be8badc",
+        "source": "type_9f0a5e2800de599d9e140ed2",
+        "target": "type_beac225b4cf12bde4efc1afc",
+        "label": "可叠加于",
+        "chunks": [
+          "c_563262b2d8fa4d1f95853a1e0531badd"
+        ]
+      },
+      {
+        "id": "schema_98bbefda7fb34c478a882b9a84c67e8d",
+        "source": "type_beac225b4cf12bde4efc1afc",
+        "target": "type_9f0a5e2800de599d9e140ed2",
+        "label": "不适用",
+        "chunks": [
+          "c_563262b2d8fa4d1f95853a1e0531badd"
+        ]
+      },
+      {
+        "id": "schema_4067c6e97db644e89c3fa7a94115e49b",
+        "source": "type_9f0a5e2800de599d9e140ed2",
+        "target": "category_3d8e6d5c97c18fa782655043",
+        "label": "适用规则",
+        "chunks": [
+          "c_75a80771ba574d9482fce42b4a1548ef",
+          "c_563262b2d8fa4d1f95853a1e0531badd"
+        ]
+      },
+      {
+        "id": "schema_c1dd895b74e14810a2d484000cd70701",
+        "source": "type_beac225b4cf12bde4efc1afc",
+        "target": "category_3d8e6d5c97c18fa782655043",
+        "label": "适用规则",
+        "chunks": [
+          "c_8ad6e84287d246eaa17cd66ca10033f6"
+        ]
+      }
+    ],
+    "edges": [
+      {
+        "id": "edge_e71a9750c95e4056987df4f7e4413a0c",
+        "source": "inst_b6d69509ec3de066c47d84aa",
+        "target": "inst_61879b8e90ecd25ff10c9f93",
+        "label": "属于",
+        "schema": "schema_3f0f4ba6db1940148fb1705b00784330",
+        "chunks": [
+          "c_f96216de85c84ed0b1534b74ac3247d8"
+        ]
+      },
+      {
+        "id": "edge_14f9791c45934f58ac96966b05fac017",
+        "source": "inst_116caf3cf90fdb219f6fb1d6",
+        "target": "inst_61879b8e90ecd25ff10c9f93",
+        "label": "属于",
+        "schema": "schema_3f0f4ba6db1940148fb1705b00784330",
+        "chunks": [
+          "c_f96216de85c84ed0b1534b74ac3247d8"
+        ]
+      },
+      {
+        "id": "edge_65a95d8dc8c140f3b351c22ae768bed8",
+        "source": "inst_86e6fd3878faacb9b223a2cc",
+        "target": "inst_6dd971628c263a55d5886f35",
+        "label": "属于",
+        "schema": "schema_3f0f4ba6db1940148fb1705b00784330",
+        "chunks": [
+          "c_695c8cf89ed64d11a5f9665927247a2e"
+        ]
+      },
+      {
+        "id": "edge_19d63a976aee4e5793780bc3dc55ff7e",
+        "source": "inst_a03b38fb1ca50cbaf4c2ca4e",
+        "target": "inst_8ba1c8494496afcc69e02cd9",
+        "label": "属于",
+        "schema": "schema_3f0f4ba6db1940148fb1705b00784330",
+        "chunks": [
+          "c_695c8cf89ed64d11a5f9665927247a2e"
+        ]
+      },
+      {
+        "id": "edge_661aaf39386c453a81db7e9c954e1db3",
+        "source": "inst_e24b7498229cc047d7e66358",
+        "target": "inst_73cabcb240366cd60e624f8b",
+        "label": "属于",
+        "schema": "schema_3f0f4ba6db1940148fb1705b00784330",
+        "chunks": [
+          "c_695c8cf89ed64d11a5f9665927247a2e"
+        ]
+      },
+      {
+        "id": "edge_9df82d1808984b9aa68cef3507f19cd7",
+        "source": "inst_6dd971628c263a55d5886f35",
+        "target": "inst_fcb92d4d33396504f997f91b",
+        "label": "优先推荐",
+        "schema": "schema_263a8cf1beb1496c8d9736c82b53483a",
+        "chunks": [
+          "c_62614d91c941478bb75d8f7afe799603"
+        ]
+      },
+      {
+        "id": "edge_e621b5ae1dd04584b760f4aab30dbd7c",
+        "source": "inst_61879b8e90ecd25ff10c9f93",
+        "target": "inst_a330199c39fff31971482e7c",
+        "label": "优先推荐",
+        "schema": "schema_263a8cf1beb1496c8d9736c82b53483a",
+        "chunks": [
+          "c_62614d91c941478bb75d8f7afe799603"
+        ]
+      },
+      {
+        "id": "edge_705b93a1e09b459988985ad756d408f1",
+        "source": "inst_8ba1c8494496afcc69e02cd9",
+        "target": "inst_f64f86e4a4073b071fe9a0f8",
+        "label": "优先推荐",
+        "schema": "schema_263a8cf1beb1496c8d9736c82b53483a",
+        "chunks": [
+          "c_d8f52819a71540e7aea7427341b4948f"
+        ]
+      },
+      {
+        "id": "edge_ac734889a8c943ab91f15399f108c33f",
+        "source": "inst_73cabcb240366cd60e624f8b",
+        "target": "inst_2a657ec52dc14d92a6ae727b38cb1253",
+        "label": "优先核对资格",
+        "schema": "schema_e1e6106b7f844f18b422ed667b44a9e3",
+        "chunks": [
+          "c_d8f52819a71540e7aea7427341b4948f"
+        ]
+      },
+      {
+        "id": "edge_76b5462cf9b9489fa6e06b8ee3e0b3b0",
+        "source": "inst_e24b7498229cc047d7e66358",
+        "target": "inst_fcb92d4d33396504f997f91b",
+        "label": "现用",
+        "schema": "schema_ed9b197ffb6940d39974bd266eff3259",
+        "chunks": [
+          "c_695c8cf89ed64d11a5f9665927247a2e"
+        ]
+      },
+      {
+        "id": "edge_d71b6458f1c84969a0f5709aa23362ff",
+        "source": "inst_2a657ec52dc14d92a6ae727b38cb1253",
+        "target": "inst_fcb92d4d33396504f997f91b",
+        "label": "可叠加于",
+        "schema": "schema_950df891239e404b952421127be8badc",
+        "chunks": [
+          "c_563262b2d8fa4d1f95853a1e0531badd"
+        ]
+      },
+      {
+        "id": "edge_24621ad479504bfabaa33fc5295d7739",
+        "source": "inst_2a657ec52dc14d92a6ae727b38cb1253",
+        "target": "inst_a330199c39fff31971482e7c",
+        "label": "可叠加于",
+        "schema": "schema_950df891239e404b952421127be8badc",
+        "chunks": [
+          "c_563262b2d8fa4d1f95853a1e0531badd"
+        ]
+      },
+      {
+        "id": "edge_cb75c6173fe942048fe8b4ce22b94b63",
+        "source": "inst_f64f86e4a4073b071fe9a0f8",
+        "target": "inst_2a657ec52dc14d92a6ae727b38cb1253",
+        "label": "不适用",
+        "schema": "schema_98bbefda7fb34c478a882b9a84c67e8d",
+        "chunks": [
+          "c_563262b2d8fa4d1f95853a1e0531badd"
+        ]
+      },
+      {
+        "id": "edge_2c0d474b0e314d96a0b3e743257c3450",
+        "source": "inst_2a657ec52dc14d92a6ae727b38cb1253",
+        "target": "rule_90b458d9759262e7eb183690",
+        "label": "适用规则",
+        "schema": "schema_4067c6e97db644e89c3fa7a94115e49b",
+        "chunks": [
+          "c_75a80771ba574d9482fce42b4a1548ef"
+        ]
+      },
+      {
+        "id": "edge_be02ad38a4d649eb9fa1b4bbfa09dba5",
+        "source": "inst_2a657ec52dc14d92a6ae727b38cb1253",
+        "target": "rule_f7c0dc467bc2b0ff337050cc",
+        "label": "适用规则",
+        "schema": "schema_4067c6e97db644e89c3fa7a94115e49b",
+        "chunks": [
+          "c_563262b2d8fa4d1f95853a1e0531badd"
+        ]
+      },
+      {
+        "id": "edge_c81ad1aa82d4465f844aa24d8e78431c",
+        "source": "inst_2a657ec52dc14d92a6ae727b38cb1253",
+        "target": "rule_8aa2e2c0da740841b0ae1084",
+        "label": "适用规则",
+        "schema": "schema_4067c6e97db644e89c3fa7a94115e49b",
+        "chunks": [
+          "c_75a80771ba574d9482fce42b4a1548ef"
+        ]
+      },
+      {
+        "id": "edge_6476987f0ec9485fae87d89116bfcf1a",
+        "source": "inst_2a657ec52dc14d92a6ae727b38cb1253",
+        "target": "rule_9b9d4635b32f5a776159b4e7",
+        "label": "适用规则",
+        "schema": "schema_4067c6e97db644e89c3fa7a94115e49b",
+        "chunks": [
+          "c_75a80771ba574d9482fce42b4a1548ef"
+        ]
+      },
+      {
+        "id": "edge_c2e2fbf3e86e466897149bf5a5edc986",
+        "source": "inst_2a657ec52dc14d92a6ae727b38cb1253",
+        "target": "rule_9f0a5e2800de599d9e140ed2",
+        "label": "适用规则",
+        "schema": "schema_4067c6e97db644e89c3fa7a94115e49b",
+        "chunks": [
+          "c_75a80771ba574d9482fce42b4a1548ef"
+        ]
+      },
+      {
+        "id": "edge_94ba3ed78cd144b09b2b4ecdfa520919",
+        "source": "inst_f64f86e4a4073b071fe9a0f8",
+        "target": "rule_dbed835014b392075cc7799f",
+        "label": "适用规则",
+        "schema": "schema_c1dd895b74e14810a2d484000cd70701",
+        "chunks": [
+          "c_8ad6e84287d246eaa17cd66ca10033f6"
+        ]
+      }
+    ],
+    "docs": [
+      "d_4dbc273867f24a16b938c2ea071f5f01",
+      "d_c29eacb2e58243ddbb3af6cd00a8236c",
+      "d_e40415f8342a4b209b39325e8a63de17",
+      "d_b8b63720617f4b11bfab7f58e72d439d"
+    ],
+    "pnodes": [],
+    "pedges": [],
+    "nativeLayout": true
+  },
+  "sourceChunks": {
+    "c_10a52589620444aea62ddfe72f339d5d": {
+      "file": "01 套餐资费手册.txt",
+      "text": "青禾通信｜个人套餐资费手册\n演示版 M1。品牌、产品、价格和办理口径均为虚构。以下主套餐每个号码只能选择一档。所列流量均为国内通用流量，语音均为国内通话分钟数。\n轻享套餐每月 29 元，含 8 GB 国内通用流量和 200 分钟国内语音。轻享套餐适用于单人号码，本套餐没有家庭共享权益。\n畅游套餐每月 59 元，含 50 GB 国内通用流量和 100 分钟国内语音。"
+    },
+    "c_8ad6e84287d246eaa17cd66ca10033f6": {
+      "file": "01 套餐资费手册.txt",
+      "text": "畅游套餐每月 59 元，含 50 GB 国内通用流量和 100 分钟国内语音。畅游套餐适用于单人号码，本套餐没有家庭共享权益。\n合家套餐每月 99 元，含 80 GB 国内通用流量和 400 分钟国内语音。合家套餐支持家庭共享：一张主卡可绑定至多两张副卡，三张卡共用同一份 80 GB 流量和 400 分钟语音。上述两张副卡已计入每月 99 元月费。"
+    },
+    "c_563262b2d8fa4d1f95853a1e0531badd": {
+      "file": "02 流量加包办理说明.txt",
+      "text": "青禾通信｜临时流量加包办理说明\n演示版 M1。本说明适用于本次营销目录中的个人号码。\n周末加油包每份 9 元，含 10 GB 国内通用流量。周末加油包仅可叠加在轻享套餐或畅游套餐上。申请号码须为正常在网状态。合家套餐不适用周末加油包。\n周末加油包自开通当周的周六零时至周日二十四时有效；"
+    },
+    "c_75a80771ba574d9482fce42b4a1548ef": {
+      "file": "02 流量加包办理说明.txt",
+      "text": "周末加油包自开通当周的周六零时至周日二十四时有效；在周末中途开通的，自开通时起至当周周日二十四时有效。剩余流量到期清零，不结转。周末加油包为一次性订购，不自动续订。每个号码每周限购一份。\n核算客户当月支出时，将主套餐月费和本月实际订购的加包费用相加。客户仅为一次周末出行加包时，开通前需核对现用主套餐、号码状态、所需流量及预算。"
+    },
+    "c_62614d91c941478bb75d8f7afe799603": {
+      "file": "03 客群与推荐规则.txt",
+      "text": "青禾通信｜客群划分与推荐规则\n演示版 M1。年龄用于描述样例，客群按实际用量、预算、共享人数和使用时段划分。先核对客户明确提出的需求，再检查产品权益和费用。\n轻量通话客群为单人使用、日常月流量不超过 8 GB、月语音不超过 200 分钟且重视控制月费的客户。轻量通话客群优先推荐轻享套餐。\n通勤视频客群为单人使用、日常月流量超过 8 GB 且不超过 50 GB、月语音不超过 100 分钟的客户。通勤视频客群优先推荐畅游套餐。"
+    },
+    "c_d8f52819a71540e7aea7427341b4948f": {
+      "file": "03 客群与推荐规则.txt",
+      "text": "通勤视频客群优先推荐畅游套餐。\n家庭共享客群有两至三个号码需要共享，合计月流量不超过 80 GB，合计月语音不超过 400 分钟。家庭共享客群优先推荐合家套餐。核对家庭人数时要区分主卡与副卡，流量和语音按所有号码合计。\n临时周末增量客群平时的主套餐够用，仅在一个周末额外需要不超过 10 GB 的流量。临时周末增量客群优先核对周末加油包资格。确认主套餐兼容、号码状态正常且本周尚未订购后，再用当月总支出与客户预算比较。\n预算是硬约束。"
+    },
+    "c_27b1fd8e6b67482198471b23cd793ded": {
+      "file": "03 客群与推荐规则.txt",
+      "text": "预算是硬约束。若满足用量的候选方案超过预算，应说明差额，并询问客户能否调整预算或需求。预算或办理资格待确认时，只说明可选方案和待核实事项，客户确认前不订购。"
+    },
+    "c_f96216de85c84ed0b1534b74ac3247d8": {
+      "file": "04 营业厅咨询记录.txt",
+      "text": "青禾通信｜营业厅咨询记录\n演示版 M1。以下均为虚构客户代号与咨询需求。\n小岑今年 21 岁，一个号码，日常每月用 42 GB 流量、约 60 分钟语音，月预算 65 元。小岑属于通勤视频客群。\n周叔今年 63 岁，一个号码，日常每月用 42 GB 流量、约 60 分钟语音，月预算 65 元。周叔属于通勤视频客群。\n小夏今年 21 岁，一个号码，日常每月用 6 GB 流量、约 150 分钟语音，月预算 35 元，希望月费尽量低。"
+    },
+    "c_695c8cf89ed64d11a5f9665927247a2e": {
+      "file": "04 营业厅咨询记录.txt",
+      "text": "小夏今年 21 岁，一个号码，日常每月用 6 GB 流量、约 150 分钟语音，月预算 35 元，希望月费尽量低。小夏属于轻量通话客群。\n许女士今年 38 岁，打算让自己的主卡和家里两张副卡共用套餐。三个号码每月合计用 65 GB 流量、约 300 分钟语音，家庭月预算 105 元。许女士属于家庭共享客群。\n阿原今年 46 岁，现用轻享套餐，号码正常在网，本周尚未订购加包。平时套餐够用，只在本周六、周日额外需要 8 GB 流量，本月总预算 40 元，本月没有其他订购。阿原属于临时周末增量客群。"
+    },
+    "c_af09d7af52ca4c92ac381eb080b88ed9": {
+      "file": "04 营业厅咨询记录.txt",
+      "text": "阿原属于临时周末增量客群。"
+    }
+  }
+}

@@ -209,7 +209,11 @@ function strataSVG(cls = '') {
 /* Hovering a sample question previews the subgraph its answer would use. */
 function homeQuestions() {
   if(!ONTS.length)return [];
-  return chatScopes().length > 1 ? [{ q: COMPARE_QUESTION, tag: '跨本体对比' }] : demoQuestions[STATE.scope] || SAMPLE_QS[STATE.scope] || [{q: (DATASETS[STATE.scope]?.instances[0]?.name || curOnt().name) + ' 有哪些相关记录？',tag:'本体检索'}];
+  if (chatScopes().length > 1) return [{q: COMPARE_QUESTION, tag: '跨本体对比'}];
+  const samples = demoQuestions[STATE.scope] || SAMPLE_QS[STATE.scope] || [];
+  const guide = questionGuide(STATE.scope);
+  if (guide) return guide.starters.map(q => samples.find(item => item.q === q) || {q});
+  return samples.length ? samples : [{q: (DATASETS[STATE.scope]?.instances[0]?.name || curOnt().name) + ' 有哪些相关记录？', tag: '本体检索'}];
 }
 function homeHTML() {
   const o = curOnt(), build = !o || STATE.homeMode === 'build';
@@ -231,9 +235,9 @@ function homeHTML() {
       <button class="ghost" data-act="upload">${I('upload', 's')}${build ? '上传材料' : '上传文件，补充或新建本体'}</button>
       <button class="ghost" data-act="at-agent">${I('at', 's')}${build ? '调用 Agent' : '引用本体或 Agent'}</button>
       ${build ? '' : `<button class="ghost" data-act="browse">${I('layers', 's')}浏览本体结构</button>`}
-      ${build ? '' : `<details class="recommended"><summary class="ghost">推荐问题${I('down', 's')}</summary>
+      ${build ? '' : `<details class="recommended" open><summary class="ghost">推荐问题${I('down', 's')}</summary>
         <div class="starts" role="group" aria-label="示例问题">
-      ${qs.map((s, i) => `<button class="start" data-act="ask" data-q="${esc(s.q)}" data-pv="${i}"><span class="sq">${esc(s.q)}</span><span class="st">${esc(s.tag)}</span>${I('arrow', 's')}</button>`).join('')}
+      ${qs.map((s, i) => `<button class="start" data-act="ask" data-q="${esc(s.q)}" data-pv="${i}"><span class="sq">${esc(s.q)}</span><span class="st">${esc(s.tag || '')}</span>${I('arrow', 's')}</button>`).join('')}
     </div>
       </details>`}
     </div>
@@ -258,7 +262,8 @@ function composerHTML() {
   </form>`;
 }
 function suggestedQuestion() {
-  if (STATE.turns.length || STATE.homeMode !== 'ask' || !STATE.scope || STATE.attach || (STATE.agent && agentBase(STATE.agent) !== 'qa')) return '';
+  if (STATE.turns.length) return followUpQuestions()[0] || '';
+  if (STATE.homeMode !== 'ask' || !STATE.scope || STATE.attach || (STATE.agent && agentBase(STATE.agent) !== 'qa')) return '';
   return homeQuestions()[0]?.q || '';
 }
 function acceptQuestion() {
@@ -287,8 +292,17 @@ function renderAttach() {
 }
 function updateSend() {
   const s = $('#send'), q = $('#q'); if (!s) return;
-  const suggestion = suggestedQuestion();
+  const options = STATE.turns.length ? followUpQuestions() : [];
+  const suggestion = STATE.turns.length ? options[0] : suggestedQuestion();
   q.placeholder = composerPlaceholder(suggestion);
+  const followups = $('#followupQuestions');
+  const questions = !q.value ? options : [];
+  const buttons = questions.map(text => `<button type="button" class="followup-question" data-act="ask" data-q="${esc(text)}" aria-label="${esc(text)}" title="${esc(text)}">${esc(questionLabels[text] || text)}</button>`).join('');
+  if (followups.dataset.questions !== buttons) {
+    followups.innerHTML = buttons;
+    followups.dataset.questions = buttons;
+  }
+  followups.hidden = !buttons;
   const hint = $('#acceptQuestion');
   hint.hidden = !suggestion || !!q.value || STATE.busy;
   if (hint.hidden) q.removeAttribute('aria-describedby'); else q.setAttribute('aria-describedby', 'acceptQuestion');
@@ -318,7 +332,7 @@ function buildChat() {
         <div class="home" id="home">${homeHTML()}</div>
         <div id="threads"></div>
       </div>
-      <div class="dock" id="dock" hidden><div id="dockSlot"></div></div>
+      <div class="dock" id="dock" hidden><div id="followupQuestions" role="group" aria-label="推荐追问" hidden></div><div id="dockSlot"></div></div>
     </section>
     <div class="resizer" id="resizer" role="separator" aria-orientation="vertical" aria-label="拖动调整画布宽度" tabindex="0"></div>
     <section class="panel" id="panel" aria-label="图谱画布" hidden>
@@ -512,17 +526,34 @@ function chunkDetail(cid) {
   const c = CHUNKS[cid]; if (!c) return '';
   const sup = Object.values(E).filter(e => (e.chunks || []).includes(cid) && graph && graph.findById(e.id));
   const inAnswer = STATE.active && STATE.active.A.chunks.includes(cid);
+  const selected = STATE.citationQuote?.id === cid ? STATE.citationQuote.text : '';
+  const text = selected && c.text?.includes(selected) ? c.text : chunkText(c);
+  const offset = selected ? text.indexOf(selected) : -1;
+  const passage = offset < 0 ? '<mark>' + esc(text) + '</mark>' :
+    esc(text.slice(0,offset)) + '<mark>' + esc(selected) + '</mark>' + esc(text.slice(offset+selected.length));
+  const paths = inAnswer ? STATE.active.A.paths.filter(id => PATHS[id].chunks.includes(cid)) : [];
   return `<div class="dhead"><span class="cite big">${citeNo(cid)}</span><h3 class="ell">${esc(c.docName)}</h3></div>
     <p class="loc mono">第 ${c.page} 页 · §${esc(c.section)} · 片段 ${esc(c.id)}</p>
-    <blockquote class="doc">${c.before ? esc(c.before) + ' ' : ''}<mark>${esc(chunkText(c))}</mark>${c.after ? ' ' + esc(c.after) : ''}</blockquote>
+    <blockquote class="doc">${c.before ? esc(c.before) + ' ' : ''}${passage}${c.after ? ' ' + esc(c.after) : ''}</blockquote>
+    ${paths.length ? `<section><h4>本回答的路径</h4>${paths.map(id => `<button class="rel" data-act="path" data-id="${esc(id)}">${esc(pathLabel(id))}</button>`).join('')}</section>` : ''}
     <section><h4>支撑的关系 <span class="mono muted">${sup.length}</span></h4><div class="rels">${sup.map(e => `<button class="rel" data-act="edge" data-id="${e.id}"><span class="dotname" style="--ec:${TYPES[N[e.source].type].color}">${esc(N[e.source].name)}</span><span class="rl">—${esc(e.label)}→</span><span class="dotname" style="--ec:${TYPES[N[e.target].type].color}">${esc(N[e.target].name)}</span>${I('right', 's')}</button>`).join('') || '<p class="muted sm">这个片段提到了相关对象，但对应关系还没有进入本体。</p>'}</div></section>
     <div class="dacts">${inAnswer ? `<button class="tbtn" data-act="claim" data-id="${cid}">${I('quote', 's')}在回答中定位</button>` : ''}<button class="tbtn" data-act="open-doc" data-id="${c.doc}" data-c="${cid}">${I('open', 's')}在文件库中打开</button></div>`;
 }
 
 /* ---------- thread ---------- */
+function uid() {
+  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  // Custom HTTP hostnames only expose the lower-level random byte API.
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-');
+}
+
 function addTurn(q, kind, o = {}) {
   const c = o.chat || curChat();
-  const id = 't' + crypto.randomUUID();
+  const id = 't' + uid();
   const turn = { id, q, kind, ds: o.ds || c.scope, agent: o.agent || null, via: o.via || null };
   c.turns.push(turn);
   titleChat(c, o.title || q);

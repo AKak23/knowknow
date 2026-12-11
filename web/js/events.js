@@ -30,7 +30,10 @@ const ACTIONS = {
   'node-discard': ()=>modal('撤销草稿',`<p>撤销当前本体的 ${schemaDiff(STATE.ontSel).length} 项未保存修改？</p><div class="pacts"><button class="tbtn primary" data-act="node-discard-confirm">撤销修改</button><button class="tbtn ghost" data-act="dclose">继续编辑</button></div>`),
   'node-discard-confirm': ()=>{drafts.delete(STATE.ontSel);STATE.conceptSel=null;$('#dlg').close();renderOntologyPage();},
   'accept-question': () => acceptQuestion(),
-  ask: b => ask(b.dataset.q),
+  ask: b => {
+    ask(b.dataset.q);
+    $('#q').focus({preventScroll: true});
+  },
   ent: b => { useTurn(b.closest('.turn')?.id); focusEntity(b.dataset.id, 'thread'); },
   concept: b => { useTurn(b.closest('.turn')?.id); focusConcept(b.dataset.id); },
   chunk: b => { STATE.citationQuote = b.dataset.quote ? {id: b.dataset.id, text: b.dataset.quote} : null; useTurn(b.closest('.turn')?.id); focusChunk(b.dataset.id, b.closest('.turn') ? 'thread' : 'insp'); },

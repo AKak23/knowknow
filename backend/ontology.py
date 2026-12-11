@@ -1,5 +1,6 @@
 """Translate material into reviewable facts, preserving the chunk behind every addition."""
 import re
+import json
 import uuid
 import math
 from copy import deepcopy
@@ -66,25 +67,44 @@ def candidates(docs):
 
 
 def add_facts(g, rows):
-    nodes = {n['name']:n for n in g['instances']}
+    nodes = {}
+    for n in g['instances']:
+        nodes.setdefault(n['name'],[]).append(n)
     schema = {(e['source'],e['label'],e['target']):e for e in g['schema']}
     edges = {(e['source'],e['label'],e['target']):e for e in g['edges']}
-    concepts = {c['id'] for c in g['concepts']}
-    def node(name, kind):
-        if name not in nodes:
-            c = TYPES[kind]
-            if c['id'] not in concepts:
-                g['concepts'].append(dict(c))
-                concepts.add(c['id'])
-            i = len(nodes)
-            n = dict(id=ident('i'), type=kind, name=name, props={}, u=.07+(i%5)*.20,v=.10+(i//5)*.25)
-            nodes[name]=n
+    concepts = {c['name']:c for c in g['concepts']}
+    def node(name, kind, category, chunk):
+        c = concepts.get(category)
+        matches = nodes.get(name,[])
+        exact = [n for n in matches if c and (n.get('concept') or TYPES[n['type']]['id'])==c['id']]
+        if len(exact)==1 or (len(matches)==1 and not category):
+            n = (exact or matches)[0]
+        else:
+            if len(exact)>1:
+                raise ValueError('同名实例无法唯一定位：'+name)
+            if not c:
+                default=TYPES[kind]
+                c=next((item for item in g['concepts'] if item['id']==default['id']),None) if not category else None
+                if not c:
+                    c=deepcopy(default)
+                    if category and (category!=c['name'] or any(item['id']==c['id'] for item in g['concepts'])):
+                        c.update(id=ident('type'),name=category,attrs=[],**{'def':category})
+                    concepts[c['name']]=c
+                    g['concepts'].append(c)
+            i=len(g['instances'])
+            n=dict(id=ident('i'),type=c['type'],concept=c['id'],name=name,props={},u=.07+(i%5)*.20,v=.10+(i//5)*.25)
+            nodes.setdefault(name,[]).append(n)
             g['instances'].append(n)
-        return nodes[name]
+        if chunk not in n.setdefault('chunks',[]):
+            n['chunks'].append(chunk)
+        return n
     for row in rows:
-        label = row['label']
-        left,right = RELATIONS[label]
-        a,b = node(row['a'],left), node(row['b'],right)
+        label = row.get('label')
+        left,right = RELATIONS.get(label,('data','data'))
+        a = node(row['a'],left,row.get('aType'),row['chunk'])
+        if not label:
+            continue
+        b = node(row['b'],right,row.get('bType'),row['chunk'])
         pattern = (a.get('concept') or TYPES[a['type']]['id'],label,b.get('concept') or TYPES[b['type']]['id'])
         if pattern not in schema:
             s = dict(id=ident('s'),source=pattern[0],label=label,target=pattern[2])
@@ -105,10 +125,20 @@ def material_change(db, body, *, base=None, writer=publish):
     if not keys:
         raise ValueError('请至少选择一份材料')
     docs = [document(db,k) for k in keys]
-    rows = candidates(docs)
+    if body.get('proposal'):
+        from .model_changes import binding
+        from . import store
+        proposal=db.execute('SELECT binding,facts FROM material_proposals WHERE id=?',(body['proposal'],)).fetchone()
+        if not proposal or json.loads(proposal['binding'])!=binding(body):
+            raise store.Conflict('提案与当前材料或版本不一致，请重新核对')
+        rows=json.loads(proposal['facts'])
+    else:
+        rows = candidates(docs)
     if body.get('preview'):
         return dict(facts=rows)
     if 'selected' in body:
+        if not isinstance(body['selected'],list) or any(type(i) is not int or not 0<=i<len(rows) for i in body['selected']):
+            raise ValueError('所选候选项无效，请重新核对')
         selected = set(body['selected'])
         rows = [r for i,r in enumerate(rows) if i in selected]
     owner = body.get('owner')
