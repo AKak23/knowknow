@@ -57,10 +57,17 @@ async function streamedAnswer(response) {
     await action('lib-original').click();
     assert.equal((await download).suggestedFilename(), file);
     console.log('Uploaded and downloaded');
-    await nav('ontology');
-    await action('new-build').click();
-    await page.locator('#q').fill('新建「' + name + '」本体');
+    await nav('chat');
+    assert.equal(await page.locator('#home [data-act=home-mode]').count(),0);
+    assert.ok(await page.locator('#home .start').count());
+    const startingScope=await page.evaluate(()=>curChat().scope);
+    assert.ok(startingScope);
+    await page.locator('#q').fill('我想要新建一个本体');
     await page.locator('#q').press('Enter');
+    const buildName=page.locator('.intake:visible [data-build=name]');
+    assert.equal(await buildName.inputValue(),'新业务本体');
+    await buildName.fill(name);
+    assert.equal(await page.evaluate(()=>curChat().scope),startingScope);
     await page.locator('.intake-library:visible summary').click();
     await page.locator('.intake label').filter({ hasText: file }).locator('input').check();
     await page.locator('[data-build=mode]:visible').selectOption('local');
@@ -74,7 +81,8 @@ async function streamedAnswer(response) {
     await page.locator('#dlg [data-act=dclose]').first().click();
     await action('commit-turn').click();
     await page.locator('.lead:visible', { hasText: '3 个实例、2 条关系' }).waitFor();
-    await action('use-ont').click();
+    assert.notEqual(await page.evaluate(()=>curChat().scope),startingScope);
+    assert.ok(await page.evaluate(()=>STATE.scope===curChat().turns.at(-1).done.owner));
     await page.locator('#q').fill('星河验收依赖什么？');
     await page.locator('#q').press('Enter');
     await page.locator('.dep:visible').first().waitFor();
@@ -126,10 +134,13 @@ async function streamedAnswer(response) {
     await page.locator('.orow').filter({ hasText: name }).click();
     await action('node-new').click();
     await page.locator('[name=nodeName]').fill('验收记录');
+    await page.locator('#node-form [name=definition]').fill('核查完成后留存的验收凭证');
     await page.locator('#node-form [type=submit]').click();
     await action('node-version').click();
     await page.locator('#version-form [type=submit]').click();
     await page.locator('.vlist .cur', { hasText: 'v2' }).waitFor();
+    assert.equal(await page.evaluate(()=>DATASETS[STATE.ontSel].concepts.find(n=>n.name==='验收记录').def),
+      '核查完成后留存的验收凭证');
     await action('rollback').click();
     await page.locator('#version-ok').click();
     await page.locator('.vlist .cur', { hasText: 'v3' }).waitFor();
@@ -220,6 +231,7 @@ async function streamedAnswer(response) {
     await action('lib-upload').click();
     const orphan=page.locator('.frow').filter({hasText:'未关联.txt'});
     await orphan.locator('[data-act=delete-file]').click();
+    await page.locator('#delete-source-ok').click();
     await orphan.waitFor({state:'detached'});
     assert.ok(!(await catalogNow()).records.some(r=>r.kind==='chat'&&r.id===privateChat));
     await nav('ontology');
@@ -260,6 +272,45 @@ async function streamedAnswer(response) {
     await page.locator('#dlg label').filter({ hasText: '验收项目' }).locator('input').check();
     await action('lib-assign-save').click();
     await page.locator('.fdetail .proj-tag', { hasText: '验收项目' }).waitFor();
+    const libraryView=id=>page.locator('[data-act=lib-view][data-id="'+id+'"]').click();
+    const subPage=id=>page.locator('[data-act=project-tab][data-id="'+id+'"]');
+    await page.locator('#fq').fill('端到端');
+    await libraryView('projects');
+    await page.locator('.project-location h2',{hasText:'验收项目'}).waitFor();
+    await action('project-list').click();
+    const projectCard=page.locator('.project-card').filter({hasText:'验收项目'});
+    await projectCard.getByText('进入项目库').click();
+    await page.locator('#fq').fill(file);
+    for (const tab of ['files','wiki','vectors']){
+      await subPage(tab).click();
+      if(tab==='wiki'){
+        await page.locator('[data-wiki=reader]').click();
+        await page.locator('.wiki-item',{hasText:file}).first().click();
+      }
+      if(tab==='vectors'){
+        await page.locator('#vector-search-form [name=question]').fill('星河验收');
+        await page.locator('#vector-search-form button').click();
+        await page.locator('#vector-matches article').first().waitFor();
+      }
+      await libraryView('files');
+      assert.equal(await page.locator('#fq').inputValue(),'端到端');
+      await libraryView('projects');
+      await page.locator('.project-location h2',{hasText:'验收项目'}).waitFor();
+      assert.equal(await subPage(tab).getAttribute('aria-pressed'),'true');
+      if(tab==='files')assert.equal(await page.locator('#fq').inputValue(),file);
+      if(tab==='wiki')await page.locator('.wiki-article h2',{hasText:file}).waitFor();
+      if(tab==='vectors'){
+        assert.equal(await page.locator('#vector-search-form [name=question]').inputValue(),'星河验收');
+        await page.locator('#vector-matches article').first().waitFor();
+        await page.locator('#vector-matches .wiki-source').first().click();
+        await action('back-source').click();
+        assert.equal(await subPage(tab).getAttribute('aria-pressed'),'true');
+      }
+    }
+    await action('project-list').click();
+    await libraryView('files');await libraryView('projects');
+    await projectCard.waitFor();
+    console.log('Retained project files, Wiki page, vector results and independent All files filter');
     await nav('agents');
     await action('agent-new').click();
     await page.locator('#ag-name').fill('验收问答助手');
@@ -305,6 +356,55 @@ async function streamedAnswer(response) {
     assert.ok(oldChat);await page.locator('[data-act=chat][data-id="'+oldChat+'"]').first().click();
     await action('history-source').click();await page.locator('.chunk.on').waitFor();
     console.log('Verified inline membership, grouping, rename, both deletions and historical citations');
+    await action('back-source').click();
+    await page.locator('.turn:visible').first().waitFor();
+    await nav('files');
+    await action('lib-open-upload').click();
+    const batchFile='新增材料.txt';
+    await page.locator('#lib-pick').setInputFiles([
+      {name:'无法解析.xyz', mimeType:'application/octet-stream',buffer:Buffer.from([0,1,2])},
+      {name:batchFile,mimeType:'text/plain',buffer:Buffer.from('资料核验依赖霜林平台。')}
+    ]);
+    await action('lib-upload').click();
+    await page.getByText('重试未保存文件').waitFor();
+    assert.deepEqual(await page.evaluate(()=>library.pending.map(f=>f.name)),['无法解析.xyz']);
+    await action('lib-upload').click();
+    await page.locator('#lib-picked',{hasText:'已保存 0 份'}).waitFor();
+    await page.locator('#dlg [data-act=dclose]').first().click();
+    await page.setViewportSize({width:390,height:844});
+    await action('back-files').click();
+    await page.locator('#fq').fill(batchFile);
+    assert.equal(await page.locator('.frow').count(),1);
+    await page.locator('.frow .fname').click();
+    await page.locator('.fdetail h2',{hasText:batchFile}).waitFor();
+    await action('back-files').click();
+    assert.equal(await page.locator('#fq').inputValue(),batchFile);
+    await page.setViewportSize({width:1440,height:1000});
+    await action('clear-files').click();
+    await page.locator('.frow').filter({hasText:batchFile}).locator('.fname').click();
+    await action('build-from-file').click();
+    await page.locator('[data-build=mode]:visible').selectOption('local');
+    await action('review-build').click();
+    await action('commit-turn').click();
+    await page.locator('.lead:visible',{hasText:'2 个实例、1 条关系'}).waitFor();
+    assert.equal(await page.evaluate(()=>STATE.scope===curChat().turns.at(-1).done.owner),true);
+    await nav('ontology');
+    await page.locator('.orow').filter({hasText:'新增材料本体'}).first().click();
+    await page.locator('[data-act=otab][data-t=instances]').click();
+    await page.getByRole('button',{name:'编辑实例霜林平台'}).click();
+    await page.locator('#instance-form select').selectOption('property');
+    await page.locator('#instance-form [name=key]').fill('负责人');
+    await page.locator('#instance-form [name=value]').fill('李工');
+    await page.locator('#instance-form [type=submit]').click();
+    await page.locator('.ohead',{hasText:'v2'}).waitFor();
+    await action('use-ont').click();
+    await page.locator('#q').fill('霜林平台的负责人是谁？');
+    await page.locator('#q').press('Enter');
+    const field=page.locator('.turn:visible .note',{hasText:'李工'});
+    await field.waitFor();
+    assert.match(await field.innerText(),/人工修改/);
+    assert.equal(await field.locator('.cite').count(),0);
+    console.log('Verified failed-only retry, mobile file navigation, direct build and edited attribute QA');
     // The local library also supports removing the last ontology and reloading.
     const catalog=await (await page.request.get(url+'api/catalog')).json();
     for(const o of catalog.ontologies)assert.ok((await page.request.post(url+'api/library-delete',

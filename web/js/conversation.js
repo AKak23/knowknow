@@ -246,14 +246,15 @@ function openChat(id, opts = {}) {
   if (prev && prev !== c) prev.scrollTop = $('#scroll').scrollTop;
   if (STATE.busy && prev !== c) stopRun();
   closeMention();
-  STATE.chatId = id; STATE.turns = c.turns; STATE.scope = c.scope; STATE.homeMode = opts.mode || (c.scope ? 'ask' : 'build');
+  restoreThread(c);
+  STATE.chatId = id; STATE.turns = c.turns; STATE.scope = c.scope;
   c.unread = false;
   ensureChatEl(c);
   $$('#threads > .turns').forEach(el => { el.hidden = el !== c.el; });
   STATE.active = [...c.turns].reverse().find(t => t.A && t.A.paths && t.A.paths.length) || null;
   STATE.sel = null; STATE.selPath = null; STATE.selChunk = null; STATE.trial = false;
   STATE.attach = null; renderAttach();
-  if (!opts.keepAgent) setAgent(!c.turns.length && STATE.homeMode === 'build' ? 'build' : null);
+  if (!opts.keepAgent) setAgent(!c.turns.length && !c.scope ? 'build' : null);
   if (!c.turns.length) { renderHome(); }
   placeComposer();
   if (STATE.view !== 'chat') setView('chat');
@@ -287,8 +288,8 @@ function newChat(project = null, opts = {}) {
   else c = makeChat({ project, scope: opts.scope || STATE.scope });
   c.scope = opts.mode === 'build' ? null : opts.scope || c.scope || ont()?.id || null;
   c.references = [];
-  openChat(c.id, { ...opts, mode: opts.mode });
-  saveOrg();
+  openChat(c.id, opts);
+  storeChat(c).catch(showError);
   return c;
 }
 function titleChat(c, q) { if (c && c.title === '新对话') { c.title = q.length > 26 ? q.slice(0, 26) + '…' : q; renderSide(); } }
@@ -325,7 +326,8 @@ function moveChat(id, project) {
   c.project = project || null; c.flash = true;
   const p = PROJECTS.find(x => x.id === project);
   if (p) p.open = true;
-  saveOrg(); renderSide();
+  if (p) persist('project',p.id,p).catch(showError);
+  storeChat(c).catch(showError); renderSide();
   toast(p ? `${I('folder', 's')} 已移到项目「${esc(p.name)}」` : '已移出项目');
 }
 function chatMenu(anchor) {
@@ -352,8 +354,8 @@ async function createProject(chatId) {
   try { await persist('project',p.id,p); } finally { submit.disabled=false; }
   PROJECTS.push(p);
   $('#dlg').close();
-  if (STATE.view === 'files') { library.project=p.id; library.view='projects'; STATE.fileQuery=''; STATE.fileFilter='all'; library.ontology='all'; renderFilesPage(); }
-  if (chatId) moveChat(chatId, p.id); else { saveOrg(); renderSide(); toast(`${I('folder', 's')} 已创建项目「${esc(name)}」`); }
+  if (STATE.view === 'files') enterProject(p.id);
+  if (chatId) moveChat(chatId, p.id); else { renderSide(); toast(`${I('folder', 's')} 已创建项目「${esc(name)}」`); }
 }
 function bindChatDnD() {
   const side = $('#side');

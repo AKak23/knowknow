@@ -4,7 +4,7 @@ const AGENT_FLOW = {
   build: ['识别意图', '引导收集材料', '后台构建', '质量自检', '同步到本体管理'],
   update: ['解析修改', '定位实体', '约束校验', '生成变更提案', '人工确认', '写入新版本'],
 };
-const AGENT_PALETTE = ['#8FB8FF', '#F2A6D0', '#9BE0A8', '#F6C177'];
+const AGENT_PALETTE = ['#315EAE', '#A73F73', '#237344', '#975813'];
 const AGENT = id => AGENTS.find(a => a.id === id);
 const agentBase = id => { const a = AGENT(id); return a ? (a.base || a.id) : null; };
 const agentAv = (a, size = '') => `<span class="agav ${size}" style="--ac:${a.color}" aria-hidden="true">${I(a.glyph, 's')}</span>`;
@@ -19,7 +19,7 @@ function detectIntent(q) {
   return null;
 }
 
-/* Route a message: pinned agent (@) → mode / file → detected intent → question answering. */
+/* Route a message: pinned agent (@) → file / detected intent → question answering. */
 function setAgent(id) {
   STATE.agent = id || null;
   const el = $('#cagent'); if (!el) return;
@@ -40,7 +40,7 @@ function updateMention() {
   const k = m.query.toLowerCase();
   const agents = AGENTS.filter(a => a.enabled !== false && (!k || a.name.toLowerCase().includes(k) || a.short.includes(k) || (a.id + '').includes(k)));
   const onts = STATE.scope ? ONTS.filter(o => o.status === 'ready' && DATASETS[o.id] && !chatScopes().includes(o.id) && o.name.toLowerCase().includes(k))
-    .map(o => ({ ...o, ontology: true, glyph: 'layers', color: '#A99BFF', desc: 'v' + (o.id === 'o1' ? STATE.version : o.version) + ' · 加入本次对话的参考本体' })) : [];
+    .map(o => ({ ...o, ontology: true, glyph: 'layers', color: '#6850B6', desc: 'v' + (o.id === 'o1' ? STATE.version : o.version) + ' · 加入本次对话的参考本体' })) : [];
   const items = [...onts, ...agents];
   if (!items.length) return closeMention();
   const prevIdx = STATE.mention ? Math.min(STATE.mention.idx, items.length - 1) : 0;
@@ -177,9 +177,11 @@ function recommendTemplate(text) {
 const TPL_NOTE = { telco: '沿用模板的 7 个概念与 11 种关系模式，规则与行动会单独抽取。', tariff: '从套餐、资费项、适用条件和优惠规则开始整理。', blank: '不预设概念，从材料中归纳，构建时间更长。' };
 
 function guessName(text) {
-  const m = text.match(/[「“"]([^」”"]+)[」”"]/) || text.match(/(?:新建|创建|构建|搭建|建立|做)(?:一个|个)?(.{2,14}?)本体/);
-  const n = m ? m[1].replace(/本体$/, '') + '本体' : '';
-  if (n) return n;
+  const quoted=text.match(/[「“"]([^」”"]+)[」”"]/);
+  const request=text.trim().match(/(?:新建|创建|构建|搭建|建立|做|建)\s*(?:一个|个)?\s*(?:关于)?([^，。！？]{0,76}?)本体/);
+  const topicName=(quoted?.[1] ?? request?.[1] ?? '').trim().replace(/本体$/, '').trim();
+  if(topicName && !/^(?:新的?|一个|个)$/.test(topicName)) return topicName.slice(0,78)+'本体';
+  if(request) return '新业务本体';
   if (/故障|报修|断网|维修/.test(text)) return '宽带故障处理本体';
   const topic = text.replace(/^(请|帮我|我想|希望|想要|新建|创建|构建|建立|一个|整理|梳理|覆盖|关于)+/g, '').split(/[，。！？、：]/)[0].replace(/本体$/, '').trim();
   return (topic && topic !== '本体' ? topic.slice(0, 16) : '新业务') + '本体';
@@ -204,25 +206,4 @@ function prefillUpdate(text, sel) {
   const q = $('#q'); q.value = text; autosize(); setAgent('update'); q.focus();
   q.setSelectionRange(sel ?? q.value.length, q.value.length);
 }
-function switchHomeMode(m) {
-  if (STATE.homeMode === m) return;
-  const c = curChat();
-  if (!c) return;
-  if (m === 'build') {
-    c.previousScope = c.scope; c.scope = null; c.references = []; STATE.attachMode = 'new';
-    if (STATE.panel) closePanel();
-  } else {
-    if(!ONTS.length){toast('请先构建本体');return;}
-    c.scope = ONTS.some(o=>o.id===c.previousScope)?c.previousScope:ont().id; STATE.attachMode = 'merge'; switchDS(c.scope);
-  }
-  STATE.scope = c.scope; STATE.homeMode = m;
-  setAgent(m === 'build' ? 'build' : null); closeMention(); refreshScopeLabels(); renderAttach(); renderTop();
-  const h = $('.home-in');
-  const swap = () => { renderHome(); $('.home-in').classList.add('swap'); $('#q').focus(); };
-  if (!h || isReduced()) return swap();
-  h.classList.toggle('is-build', m === 'build');
-  $$('.hmode [role=tab]', h).forEach(x => x.setAttribute('aria-selected', x.dataset.m === m));
-  h.classList.add('leaving');
-  setTimeout(swap, 170);
-}
-function ontNameOf(id) { return (ONTS.find(o => o.id === id) || {}).name || ''; }
+function ontNameOf(id) { return ONTS.find(o=>o.id===(chatDrafts.get(id)?.owner||id))?.name || ''; }

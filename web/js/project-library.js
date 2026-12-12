@@ -1,5 +1,5 @@
 const wikiNotes = new Map();
-let projectTab = 'files', wikiSelection = '';
+let projectTab = 'files', wikiSelection = '', vectorSearch = null;
 
 function projectTabs() {
   return '<nav class="segs project-tabs" aria-label="项目内容">' +
@@ -14,14 +14,22 @@ function sourceButton(doc,chunk) {
 }
 function projectKnowledge() {
   const docs=projectFiles(), project=PROJECTS.find(p=>p.id===library.project);
-  const head=`<section class="project-library knowledge-library">${libraryToolbar()}<div class="project-location"><button class="link" data-act="lib-view" data-id="projects">${I('left','s')}项目库</button><h2>${esc(project.name)}</h2></div>${projectTabs()}`;
+  const head=`<section class="project-library knowledge-library">${libraryToolbar()}<div class="project-location"><button class="link" data-act="project-list">${I('left','s')}返回项目列表</button><h2>${esc(project.name)}</h2></div>${projectTabs()}`;
   if (projectTab==='wiki') {
     $('#pageView').innerHTML=head+'<div id="project-wiki" aria-live="polite">读取 Wiki…</div></section>';
     loadProjectWiki($('#project-wiki'),project.id);
   } else {
     const chunks=docs.reduce((n,d)=>n+d.chunks.length,0), indexed=docs.reduce((n,d)=>n+(d.index?.count||0),0);
     $('#pageView').innerHTML=head+`<div class="vector-pane"><header><h2>向量索引</h2><p class="mono muted">${indexed} / ${chunks} 个片段已索引</p></header>${docs.map(d=>`<div class="olink"><b>${esc(d.name)}</b><span class="grow"></span>${indexControl(d)}</div>`).join('') || '<p class="muted">项目中还没有文件。</p>'}
-      <form id="vector-search-form"><label class="field"><span>项目检索调试</span><input name="question" required placeholder="输入与原文含义接近的问题"></label><label class="field search-count"><span>返回条数</span><input type="number" name="limit" min="1" max="30" value="8"></label><button class="tbtn primary" ${chunks?'':'disabled'}>检索</button></form><div id="vector-matches" aria-live="polite"></div></div></section>`;
+      </div></section>`;
+    // Keep the form and any in-flight response together while changing views.
+    const key=JSON.stringify([project.id,docs.map(d=>[d.id,d.index])]);
+    if(vectorSearch?.key!==key){
+      const panel=document.createElement('div');
+      panel.innerHTML=`<form id="vector-search-form"><label class="field"><span>项目检索调试</span><input name="question" required placeholder="输入与原文含义接近的问题"></label><label class="field search-count"><span>返回条数</span><input type="number" name="limit" min="1" max="30" value="8"></label><button class="tbtn primary" ${chunks?'':'disabled'}>检索</button></form><div id="vector-matches" aria-live="polite"></div>`;
+      vectorSearch={key,panel};
+    }
+    $('.vector-pane').append(vectorSearch.panel);
   }
 }
 function indexControl(d) {
@@ -32,9 +40,13 @@ function indexControl(d) {
 async function reindexDoc(b) {
   b.disabled=true;b.textContent='索引中…';
   try {
-    const r=await api('reindex',{id:b.dataset.id});await refresh();renderFilesPage();
+    const r=await api('reindex',{id:b.dataset.id});await refresh();
+    vectorSearch=null;
+    if(STATE.view==='files' && b.isConnected) {
+      library.openDetail=!!b.closest('.fdetail');renderFilesPage();
+    }
     toast(r.indexed?'向量索引已更新':r.error);
-  } finally { b.disabled=false; }
+  } finally { b.disabled=false;b.textContent='重建索引'; }
 }
 function editWiki(id) {
   const n=wikiNotes.get(id);
@@ -57,7 +69,7 @@ document.addEventListener('submit',async e=>{
       await persist('wiki',note.id,note);wikiNotes.set(note.id,note);wikiSelection=note.id;wikiView='reader';
       $('#dlg').close();renderFilesPage();
     } else {
-      const docs=projectFiles(), out=document.querySelector('#vector-matches');
+      const docs=projectFiles(), out=form.nextElementSibling;
       out.textContent='检索中…';
       const data=await api('project-search',{project:library.project,question:form.elements.question.value,limit:Number(form.elements.limit.value)});
       const chunks=new Map(docs.flatMap(d=>d.chunks.map(c=>[c.id,[d,c]])));
@@ -68,6 +80,9 @@ document.addEventListener('submit',async e=>{
       out.innerHTML=(data.notice?`<p class="note">${esc(data.notice)}</p>`:'')+
         '<div class="search-channels">'+group('向量',data.channels.dense)+group('关键词',data.channels.text)+'</div>'+group('融合结果',data.fused);
     }
-  } catch(err) {showError(err);if(form.id==='vector-search-form' && $('#vector-matches')) $('#vector-matches').textContent='检索失败';}
+  } catch(err) {
+    if(form.id==='vector-search-form')form.nextElementSibling.textContent='检索失败，'+err.message;
+    else showError(err);
+  }
   finally {submit.disabled=false;}
 });

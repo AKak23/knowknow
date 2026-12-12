@@ -15,13 +15,25 @@ async function api(path, body, signal) {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(body),
         };
-  const response = await fetch('/api/' + path, { ...options, signal });
-  const data = await response.json();
-  if (!response.ok) throw Error(data.error || '请求失败');
+  const response = await fetch('/api/' + path, { ...options, signal }).catch(err=>{
+    if(err.name==='AbortError') throw err;
+    throw Error('工作台服务连接中断，请检查本地服务后重试');
+  });
+  const data = await response.json().catch(()=>{throw Error('服务响应不完整，请重新连接');});
+  if (!response.ok) throw Object.assign(Error(data.error || '请求失败'),{status:response.status});
   return data;
 }
 function showError(err) {
-  toast(esc(err.message || String(err)));
+  const message=err.message || String(err);
+  if ($('#dlg').open) {
+    let box=$('#dlg .dialog-error');
+    if(!box) {
+      box=document.createElement('p');box.className='dialog-error';box.setAttribute('role','alert');
+      $('#dlg .dh').after(box);
+    }
+    box.textContent=message;
+    box.scrollIntoView({block:'nearest'});
+  } else toast(esc(message));
 }
 
 function persist(kind, id, data) {
@@ -55,12 +67,6 @@ function storeChat(c) {
     references,
     turns: turns.map(({ A, ...turn }) => turn),
   });
-}
-function saveOrg() {
-  return Promise.all([
-    ...PROJECTS.map((p) => persist('project', p.id, p)),
-    ...CHATS.map(storeChat),
-  ]).catch(showError);
 }
 function persistAgent(a) {
   return persist('agent', a.id, a);
@@ -100,8 +106,12 @@ function calculateRuns() {
     }
 }
 let demoQuestions = {}, demoBuildEnabled = false, broadbandScopes = [];
+let catalogSequence=0, appliedSequence=0;
 async function refresh(initial = false, deletedProject = null) {
+  const seq=++catalogSequence;
   const data = await api('catalog');
+  if(seq<appliedSequence) return;
+  appliedSequence=seq;
   serviceBuild = data.serviceBuild;
   modelBuild = data.modelBuild;
   demoBuildEnabled = !!data.demoFallback;
@@ -141,7 +151,6 @@ async function refresh(initial = false, deletedProject = null) {
     c.references=(c.references||[]).filter(id=>data.graphs[id]);
   }
   if(STATE.scope&&!data.graphs[STATE.scope])STATE.scope=null;
-  if(!STATE.scope)STATE.homeMode='build';
   const remaining=active.split('+').filter(k=>DATASETS[k]);
   const key=scopeKey(remaining.length?remaining:ONTS.slice(0,1).map(o=>o.id));
   if (graph) {
@@ -149,24 +158,30 @@ async function refresh(initial = false, deletedProject = null) {
     switchDS(key);
   } else useDS(key);
   if (!initial) {
-    for (const c of CHATS)
-      for (const t of c.turns)
-        if (t.answer) {
-          if (c.el) renderAnswer(t);
-          else prepareAnswer(t);
-        }
-    if (STATE.active?.A && !STATE.active.A.paths.length) STATE.active = null;
+    for (const c of CHATS) {
+      if (c!==curChat()) {c.needsRefresh=true;continue;}
+      for (const t of c.turns) {
+        if (t.answer || t.localId) renderTurn(t);
+      }
+    }
+    if (STATE.active?.answer && archivedAnswer(STATE.active)) STATE.active = null;
+    if (STATE.panel) {renderLayers();renderInspector();}
+    refreshScopeLabels();renderTop();
   }
 }
-function restoreThreads() {
-  for (const c of CHATS) {
-    ensureChatEl(c).hidden = true;
-    for (const t of c.turns) {
-      if (t.ds?.includes('+') && t.ds.split('+').every(k=>DATASETS[k])) scopeKey(t.ds.split('+'));
-      mountTurn(c, t);
-      renderTurn(t);
-    }
+function restoreThread(c) {
+  const first=!c.el;
+  if (!first && !c.needsRefresh) return;
+  ensureChatEl(c).hidden=true;
+  for (const t of c.turns) {
+    if (first) mountTurn(c,t);
+    if (first || t.answer || t.localId) renderTurn(t);
   }
+  c.needsRefresh=false;
+}
+function restoreThreads() {
+  // Large historical answers need Markdown rendering only when opened.
+  for (const c of CHATS) if(c.turns.some(t=>t.serviceRequest)) restoreThread(c);
   calculateRuns();
 }
 async function uploadFile(file, projects = []) {
@@ -182,27 +197,51 @@ async function uploadFile(file, projects = []) {
   return result.id;
 }
 async function storeUploads(button) {
-  button.disabled = true;
+  if(library.uploading)return;
+  library.uploading=true;
+  const projects=checkedProjects(), files=[...library.pending], failed=[], saved=[];
+  const dlg=$('#dlg');
+  const lock=e=>e.preventDefault();
+  dlg.addEventListener('cancel',lock);
+  const controls=$$('input, button',dlg);
+  controls.forEach(el=>el.disabled=true);
+  $('.dialog-error',dlg)?.remove();
   try {
-    const projects = checkedProjects();
-    while (library.pending.length) {
-      STATE.fileSel = await uploadFile(library.pending[0], projects);
-      library.pending.shift();
+    for(const [i,file] of files.entries()){
+      $('#lib-picked').textContent='保存并索引 '+(i+1)+' / '+files.length+' · '+file.name;
+      try {saved.push(await uploadFile(file,projects));}
+      catch(err){failed.push({file,reason:err.message});}
     }
-    await refresh();
-    clearFileFilters();
-    if (projects.includes(library.uploadProject)) library.project = library.uploadProject;
-    else library.view = 'files';
-    $('#dlg').close();
-    renderFilesPage();
-    toast('已解析并保存到本地文件库');
-  } catch (e) {
-    await refresh();
-    renderFilesPage();
-    showPicked();
-    showError(e);
+    library.pending=failed.map(item=>item.file);
+    if(saved.length){
+      await refresh();
+      const assigned=projects.includes(library.uploadProject);
+      if(!assigned)selectLibraryView('files');
+      if(library.view==='projects'){
+        if(library.project!==library.uploadProject){resetWiki();vectorSearch=null;}
+        projectTab='files';
+      }
+      clearFileFilters();
+      if(assigned)library.project=library.uploadProject;
+      STATE.fileSel=saved.at(-1);
+      library.openDetail=true;
+      library.returnTo=null;
+      renderFilesPage();
+    }
+    if(failed.length){
+      $('#lib-picked').textContent='已保存 '+saved.length+' 份，以下文件未保存。';
+      showError(Error(failed.map(({file,reason})=>file.name+' · '+reason).join('\n')));
+      button.textContent='重试未保存文件';
+    } else {
+      dlg.close();
+      const errors=saved.filter(id=>docById(id)?.index?.error).length;
+      toast('已保存 '+saved.length+' 份文件'+(errors?'，其中 '+errors+' 份需重建向量索引':''));
+    }
   } finally {
-    button.disabled = !library.pending.length;
+    library.uploading=false;
+    dlg.removeEventListener('cancel',lock);
+    controls.forEach(el=>el.disabled=false);
+    button.disabled=!library.pending.length;
   }
 }
 async function assignFile(id) {
@@ -225,15 +264,29 @@ function takeFile(f) {
   $('#q').focus();
 }
 function hasDeletedScope(t){return t.ds?.split('+').some(id=>!DATASETS[id]);}
+function archivedAnswer(t) {
+  return hasDeletedScope(t) || Object.entries(t.answer.versions || {}).some(([owner, version]) =>
+    t.ds.split('+').includes(owner) && ONTS.find(o=>o.id===owner)?.version!==version);
+}
+function answerDataset(t, owner) {
+  return t.ds.split('+').find(id=>(chatDrafts.get(id)?.owner || id)===owner) || owner;
+}
+function answerPath(t, row, path) {
+  if (!path) return null;
+  const id=answerDataset(t,row.owner);
+  const prefix=id && t.ds.split('+').indexOf(id)>0 ? id+'_' : '';
+  return {...path, id:t.id+'_'+path.id, nodes:path.nodes.map(k=>prefix+k), edges:path.edges.map(k=>prefix+k)};
+}
 function prepareAnswer(t) {
-  if(hasDeletedScope(t)){t.A={paths:[],chunks:t.answer.results.map(r=>r.chunk)};return;}
+  if(archivedAnswer(t)){t.A={paths:[],chunks:t.answer.results.map(r=>r.chunk)};return;}
   const paths = [],
     chunks = [],
     graph = DATASETS[t.ds] || DATASETS[scopeKey(t.ds.split('+'))];
   const edges = new Set(graph.edges.map((e) => e.id));
   for (const r of t.answer.results) {
     if (!chunks.includes(r.chunk)) chunks.push(r.chunk);
-    for (const path of [r.path,...(r.coveragePaths||[]).map(p=>p.path)]) {
+    for (const original of [r.path,...(r.coveragePaths||[]).map(p=>p.path)]) {
+      const path = answerPath(t,r,original);
       if (!path || !path.edges.every(id=>edges.has(id))) continue;
       PATHS[path.id] = path;
       if (!paths.includes(path.id)) paths.push(path.id);
@@ -245,19 +298,18 @@ function renderAnswer(t) {
   prepareAnswer(t);
   const body = $('#' + t.id + ' .abody');
   const { results: rows, fields = [], claims = [], sections = [] } = t.answer;
-  if(hasDeletedScope(t)){
-    const proof=(id,quote)=>{const r=rows.find(row=>row.chunk===id);return !CHUNKS[id]?'原文件已删除':r?`<button class="link" data-act="history-source" data-id="${esc(r.doc)}" data-c="${esc(id)}" data-quote="${esc(quote||'')}">查看原文</button>`:'';};
-    body.innerHTML='<p class="muted sm">历史回答 · 当时使用的图谱版本已不可用</p>'+
-      (t.answer.summary?answerProse(t.answer.summary):'')+
-      fields.map(f=>`<div>${esc(f.name)} · ${esc(f.key)}${answerProse(f.value,null,(f.chunks||[]).map(k=>proof(k,'')).join(' '))}</div>`).join('')+
-      (sections.length?sections.map(s=>answerProse(s.text,null,s.refs.map(r=>proof(r.source,r.quote)).join(' '))):claims.length?claims.map(c=>answerProse(c.text,null,proof(c.source,c.quote))):rows.map(r=>answerProse(r.excerpt,null,proof(r.chunk,r.excerpt)))).join('');
-    return;
-  }
   const versions = Object.entries(t.answer.versions)
-    .map(([id, v]) => ontNameOf(id) + ' v' + v)
-    .join(' · ');
+    .map(([id,v]) => (ontNameOf(id)||'已删除本体') + ' v' + v).join(' · ');
   const basis = body.closest('.turn').querySelector('.abasis');
   if (basis) basis.textContent = '基于 ' + versions+(t.answer.private?' · 本次对话试用':'');
+  if(archivedAnswer(t)){
+    const proof=(id,quote)=>{const r=rows.find(row=>row.chunk===id);return !CHUNKS[id]?'原文件已删除':r?`<button class="link" data-act="history-source" data-id="${esc(r.doc)}" data-c="${esc(id)}" data-quote="${esc(quote||'')}">查看原文</button>`:'';};
+    body.innerHTML='<p class="muted sm">历史回答 · '+(hasDeletedScope(t)?'当时使用的图谱已不可用':'本体已有新版本，以下保留提问时的回答和引用')+'</p>'+
+      (t.answer.summary?answerProse(t.answer.summary):'')+
+      fields.map(f=>`<div>${esc(f.name)} · ${esc(f.key)}${answerProse(f.value,null,(f.chunks||[]).map(k=>proof(k,'')).join(' '))}</div>`).join('')+
+      (sections.length?sections.map(s=>answerProse(s.text,null,s.refs.map(r=>proof(r.source,r.quote)).join(' '))):claims.length?claims.map(c=>answerProse(c.text,null,proof(c.source,c.quote))):rows.map(r=>answerProse((r.labels?.length?r.labels.join(' → ')+'\n':'')+r.excerpt,null,proof(r.chunk,r.excerpt)))).join('');
+    return;
+  }
   const steps = [
     ['选择本体', versions],
     ['检索原文', '命中 ' + t.A.chunks.length + ' 个片段'],
@@ -356,7 +408,8 @@ function renderAnswer(t) {
     .join('');
   const evidence = rows
     .map((r, i) => {
-      const path = r.path && t.A.paths.includes(r.path.id) ? r.path : null;
+      const mappedPath = answerPath(t,r,r.path);
+      const path = mappedPath && t.A.paths.includes(mappedPath.id) ? mappedPath : null;
       const route = path
         ? path.nodes
             .map(
@@ -371,7 +424,7 @@ function renderAnswer(t) {
       }><button class="dn mono" data-act="${path ? 'path' : 'chunk'}" data-id="${esc(
         path?.id || r.chunk
       )}">${String(i + 1).padStart(2, '0')}</button><div>${route ? '<strong>' + route + '</strong>' : ''}
-        ${(r.coveragePaths||[]).slice(1).filter(p=>t.A.paths.includes(p.path.id)).map(p=>`<button class="link" data-act="path" data-id="${esc(p.path.id)}">${esc(p.subject)} · ${esc(p.path.title)}</button>`).join(' ')}
+        ${(r.coveragePaths||[]).slice(1).map(p=>({...p,path:answerPath(t,r,p.path)})).filter(p=>t.A.paths.includes(p.path.id)).map(p=>`<button class="link" data-act="path" data-id="${esc(p.path.id)}">${esc(p.subject)} · ${esc(p.path.title)}</button>`).join(' ')}
         ${answerProse(r.excerpt, annotate, cite(r.chunk, r.excerpt))}</div></li>`;
     })
     .join('');
@@ -379,13 +432,13 @@ function renderAnswer(t) {
     .map(
       (f) =>
         `<div class="note"><button class="tbtn sm" data-act="inspect-field" data-owner="${esc(
-          f.owner
+          answerDataset(t,f.owner)
         )}" data-id="${esc(f.node)}" data-kind="${esc(f.kind)}">${esc(f.name)}</button> ${esc(
           f.key
-        )}${answerProse(f.value, annotate, (f.chunks || []).map(k => cite(k)).join(' '))}</div>`
+        )}${f.chunks?.length?'':' <span class="chip sm">'+(f.edited?'人工修改':'本体记录')+'</span>'}${answerProse(f.value, annotate, (f.chunks || []).map(k => cite(k)).join(' '))}</div>`
     )
     .join('');
-  const details = fieldRows + '<ol class="deps">' + evidence + '</ol>';
+  const details = '<ol class="deps">' + evidence + '</ol>';
   const lead =
     (['invalid-response','no-verified-claims'].includes(t.answer.source)?'本轮未生成有可核对引文的判断。':t.answer.summary) ||
     (fields.length ? '查询到以下本体记录。' : '检索到 ' + t.A.chunks.length + ' 段相关原文。');
@@ -394,6 +447,7 @@ function renderAnswer(t) {
     (prose ? '<div class="synthesis-answer">' + prose + '</div>' : claimRows
       ? '<ol class="claim-list">' + claimRows + '</ol>'
       : '<div class="lead">' + answerProse(lead, annotate) + '</div>') +
+    fieldRows +
     (t.answer.modelNotice ? '<p class="note">' + esc(t.answer.modelNotice) + '</p>' : '') +
     (t.answer.coverageNotice ? '<p class="note">'+esc(t.answer.coverageNotice)+'</p>' : '') +
     (prose || claimRows
@@ -445,22 +499,6 @@ async function queryWithProgress(body, signal, onProgress) {
   }
 }
 
-function waitForQueryDisplay(ms, signal) {
-  if (signal.aborted) return Promise.reject(new DOMException('Stopped', 'AbortError'));
-  if (ms <= 0) return Promise.resolve();
-  return new Promise((resolve, reject) => {
-    const abort = () => {
-      clearTimeout(timer);
-      reject(new DOMException('Stopped', 'AbortError'));
-    };
-    const timer = setTimeout(() => {
-      signal.removeEventListener('abort', abort);
-      resolve();
-    }, ms);
-    signal.addEventListener('abort', abort, { once: true });
-  });
-}
-
 function showQueryProgress(turn, started) {
   const stages = {
     submitting: '正在提交问题', context: '正在读取本体和会话上下文',
@@ -472,15 +510,30 @@ function showQueryProgress(turn, started) {
   body.innerHTML = '<div class="query-progress"><span class="query-dot" aria-hidden="true"></span>' +
     '<div role="status"><strong></strong><small></small></div><time aria-hidden="true"></time></div>';
   const title = body.querySelector('strong'), detail = body.querySelector('small'), timer = body.querySelector('time');
-  function update({stage, count}) {
+  let evidence, requested=false;
+  function update({stage, count, preview}) {
     title.textContent = stages[stage] || stages.submitting;
     if (Number.isInteger(count)) detail.textContent = '已检索到 ' + count + ' 个原文片段';
+    if (preview && count>0) {
+      evidence=preview;
+      const fast=document.createElement('button');
+      fast.className='tbtn sm';
+      fast.textContent='直接查看本地依据';
+      fast.onclick=()=>{requested=true;stopRun();};
+      detail.after(fast);
+    }
   }
   function tick() { timer.textContent = Math.floor((performance.now() - started) / 1000) + ' 秒'; }
   update({stage: 'submitting'});
   tick();
   const interval = setInterval(tick, 1000);
-  return { update, stop: () => clearInterval(interval) };
+  function fallback(err) {
+    if (!evidence || (!requested && err.name==='AbortError')) throw err;
+    return {...evidence,source:'local',modelNotice:requested
+      ?'已使用本轮本体检索结果，未采用模型回答。'
+      :'回答传输中断，已保留本轮检索到的本体和原文依据。'};
+  }
+  return { update, fallback, stop: () => clearInterval(interval) };
 }
 let queryController;
 function stopRun() {
@@ -501,28 +554,25 @@ async function ask(q, o = {}) {
   const progress = showQueryProgress(turn, started);
   try {
     const drafts = Object.fromEntries(refs.map(id=>[id,draftFor(chat,id)?.id]).filter(([,id])=>id));
-    await pendingWrites.get('chat/' + chat.id);
-    const response = await queryWithProgress({question:q, scopes:refs, chat:chat.id, drafts}, controller.signal, progress.update);
-    const fixed = response.source==='reviewed-fallback';
-    if (fixed) {
-      const remaining = Math.max(0, 3000 + Math.random()*2000 - (performance.now()-started));
-      const signal = controller.signal;
-      await waitForQueryDisplay(remaining * 0.20, signal);
-      progress.update({stage: 'generating'});
-      await waitForQueryDisplay(remaining * 0.65, signal);
-      progress.update({stage: 'validating'});
-      await waitForQueryDisplay(remaining * 0.15, signal);
-    }
+    await storeChat(chat);
+    const response = await queryWithProgress({question:q,scopes:refs,chat:chat.id,drafts,previewEvidence:true},controller.signal,progress.update)
+      .catch(progress.fallback);
     if (!CHATS.includes(chat)) return;
     turn.answer=response;
     turn.queryMs = performance.now() - started;
     renderAnswer(turn);
-    if (chat === curChat() && turn.A.paths.length) {
+    if (chat === curChat() && STATE.view==='chat' && innerWidth>1100 && turn.A.paths.length &&
+        ds===chatScopes().map(id=>chatDataset(chat,id)).join('+')) {
       switchDS(ds);
       STATE.active = turn;
       STATE.tab = 'paths';
       openPanel();
       overview(false);
+    } else if (chat===curChat() && STATE.view==='chat' && ds===CUR_DS && !archivedAnswer(turn)) {
+      STATE.active=turn;
+      STATE.sel=STATE.selPath=STATE.selChunk=null;
+      STATE.tab='evidence';
+      if (STATE.panel) {scene({all:'base',camera:'fit'});renderInspector();}
     }
   } catch (err) {
     if (!CHATS.includes(chat)) return;
@@ -530,9 +580,11 @@ async function ask(q, o = {}) {
     renderTurn(turn);
   } finally {
     progress.stop();
-    queryController = null;
-    STATE.busy = false;
-    updateSend();
+    if (queryController===controller){
+      queryController = null;
+      STATE.busy = false;
+      updateSend();
+    }
     calculateRuns();
     if (CHATS.includes(chat)) await storeChat(chat).catch(showError);
   }

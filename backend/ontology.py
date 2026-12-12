@@ -213,6 +213,24 @@ def edit(db, body, *, base=None, writer=publish):
             raise ValueError('概念数据有误')
         if len({e['id'] for e in edges})!=len(edges) or any(not valid_id(e['id']) or not e['label'].strip() or e['source'] not in ids or e['target'] not in ids for e in edges):
             raise ValueError('关系数据有误')
+        old_concepts={c['id']:c for c in g['concepts']}
+        for c in cs:
+            old=old_concepts.get(c['id'])
+            if not isinstance(c.get('def'),str) or not isinstance(c.get('attrs'),list) or any(
+                    not isinstance(a,str) for a in c['attrs']):
+                raise ValueError('请核对概念定义和属性')
+            if old and (old['type']!=c['type'] or old.get('chunks',[])!=c.get('chunks',[])):
+                raise ValueError('不能改写已有概念的类型或原文来源')
+            if (old and (old['def']!=c['def'] or old.get('definitionEdited'))) or (not old and c['def']):
+                c['definitionEdited']=True
+        by_id={e['id']:e for e in edges}
+        for old in g['schema']:
+            new=by_id.get(old['id'])
+            if not new or any(new.get(k)!=old.get(k) for k in ('source','target','chunks')):
+                raise ValueError('请保留已有关系的端点和来源')
+        for edge in g['edges']+g.get('pedges',[]):
+            if edge.get('schema') in by_id:
+                edge['label']=by_id[edge['schema']]['label']
         g.update(concepts=cs,schema=edges)
         title=body.get('note') or '手动编辑本体结构'
     else:

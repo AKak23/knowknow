@@ -85,7 +85,6 @@ async function removeFile(id){
     await refresh();renderFilesPage();
     toast('文件已删除'+(owners.length?'，已更新 '+owners.length+' 个本体':''));
   }
-  if(!owners.length&&!projects.length&&!impact.drafts.length)return remove();
   modal('删除文件',`<p>确认删除《${esc(doc.name)}》及其向量索引？</p>
     ${projects.length?`<p>所属项目：${projects.map(p=>esc(p.name)).join('、')}</p>`:''}
     ${owners.length?`<p>以下本体将移除该来源和仅由它支持的知识，并保存新版本。</p><ul>${owners.map(([key,v])=>`<li>${esc(ontNameOf(key))} · v${v} → v${v+1}</li>`).join('')}</ul>`:''}

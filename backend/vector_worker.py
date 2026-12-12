@@ -8,9 +8,10 @@ from encoder import LocalEncoder
 
 if __name__ == '__main__':
     model = LocalEncoder(Path(sys.argv[1]))
-    request = json.load(sys.stdin)
-    texts, batch = request['texts'], request['batch_size']
-    vectors = []
-    for offset in range(0, len(texts), batch):
-        vectors.extend(model.encode(texts[offset:offset + batch]).tolist())
-    json.dump(vectors, sys.stdout, allow_nan=False)
+    for line in sys.stdin:
+        request = json.loads(line)
+        texts, batch = request['texts'], request['batch_size']
+        vectors = []
+        for offset in range(0, len(texts), batch):
+            vectors.extend(model.encode(texts[offset:offset + batch]).tolist())
+        print(json.dumps(vectors,allow_nan=False),flush=True)

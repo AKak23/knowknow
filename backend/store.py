@@ -43,6 +43,13 @@ def seed_graph(owner):
 
 def init(path):
     path.parent.mkdir(parents=True, exist_ok=True)
+    # Queries hold a consistent snapshot during retrieval. Allow chat saves and
+    # background publication to commit while another request reads it.
+    db = sqlite3.connect(path, timeout=30)
+    try:
+        db.execute('PRAGMA journal_mode=WAL')
+    finally:
+        db.close()
     with connection(path, True) as db:
         for ddl in [
             'CREATE TABLE IF NOT EXISTS chat_edits(id TEXT PRIMARY KEY,chat TEXT NOT NULL,owner TEXT NOT NULL,base INTEGER NOT NULL,graph TEXT NOT NULL,active INTEGER NOT NULL)',
@@ -110,6 +117,14 @@ def document(db, key):
     return json.loads(row[0])
 
 
+def check_projects(db, data):
+    if not isinstance(data,list) or any(not isinstance(p,str) for p in data):
+        raise ValueError('项目归属格式错误')
+    projects={r[0] for r in db.execute("SELECT id FROM records WHERE kind='project'")}
+    if not projects.issuperset(data):
+        raise Conflict('项目已变更，请刷新')
+
+
 def record(db, kind, key, revision, data):
     if kind=='chat' and db.execute("SELECT 1 FROM records WHERE kind='deleted-chat' AND id=?",(key,)).fetchone():
         raise Conflict('会话已删除')
@@ -121,11 +136,7 @@ def record(db, kind, key, revision, data):
         else:
             published(db,key)
         if not (kind=='ontology-projects' and data is None):
-            if not isinstance(data,list) or any(not isinstance(p,str) for p in data):
-                raise ValueError('项目归属格式错误')
-            projects={r[0] for r in db.execute("SELECT id FROM records WHERE kind='project'")}
-            if not projects.issuperset(data):
-                raise Conflict('项目已变更，请刷新')
+            check_projects(db,data)
     if kind in ('chat','wiki') and data.get('project') and not db.execute(
             "SELECT 1 FROM records WHERE kind='project' AND id=?",(data['project'],)).fetchone():
         raise Conflict('项目已变更，请刷新')

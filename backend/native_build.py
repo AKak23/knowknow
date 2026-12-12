@@ -37,6 +37,11 @@ def is_kimi_coding(cfg):
             and cfg.get('model', '').strip() == 'kimi-for-coding')
 
 
+def is_mimo_flash(cfg):
+    return (urlsplit(cfg.get('base_url','').strip()).hostname == 'api.xiaomimimo.com'
+            and cfg.get('model','').strip().lower() == 'mimo-v2.6-flash')
+
+
 def ready():
     try:
         cfg = settings()

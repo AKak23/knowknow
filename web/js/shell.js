@@ -10,8 +10,8 @@ const STATE = {
   version: 3, committed: new Set(), trial: false,
   attach: null, attachMode: 'merge', task: null,
   ontSel: 'o1', ontTab: 'concepts', conceptSel: null,
-  fileSel: 'd2', fileFilter: 'all', fileQuery: '',
-  chatId: null, scope: 'o1', agent: null, homeMode: 'ask', tpl: 'telco',
+  fileSel: null, fileFilter: 'all', fileQuery: '',
+  chatId: null, scope: 'o1', agent: null,
   agentSel: 'build', mention: null
 };
 
@@ -203,7 +203,6 @@ function strataSVG(cls = '') {
     <polygon class="pl s" points="${previewPlane('schema')}"/><polygon class="pl i" points="${previewPlane('inst')}"/>
     <g class="maps">${maps}</g><g class="edges">${edges}</g><g class="nodes">${cons}${inst}</g>
     <text class="pll" x="${c0[0] + 14}" y="${c0[1] + 14}">本体层 · ${CONCEPTS.length} 概念</text><text class="pll pli" x="${c1[0] + 14}" y="${c1[1] + 14}">实例层 · ${INSTANCES.length} 实例</text>
-    <text class="pll tplnote" x="${c1[0] + 14}" y="${c1[1] + 14}">实例层 · 待从材料中抽取</text>
   </svg>`;
 }
 /* Hovering a sample question previews the subgraph its answer would use. */
@@ -216,23 +215,18 @@ function homeQuestions() {
   return samples.length ? samples : [{q: (DATASETS[STATE.scope]?.instances[0]?.name || curOnt().name) + ' 有哪些相关记录？', tag: '本体检索'}];
 }
 function homeHTML() {
-  const o = curOnt(), build = !o || STATE.homeMode === 'build';
+  const o = curOnt(), build = !o || !STATE.scope;
   const refs = chatScopes();
-  const qs = homeQuestions();
-  return `<div class="home-in${build ? ' is-build' : ''}">
+  const qs = build ? [] : homeQuestions();
+  return `<div class="home-in">
     ${build ? emptyStrataSVG() : withDS(STATE.scope, () => strataSVG())}
-    <div class="hmode" role="tablist" aria-label="开始方式">
-      <button role="tab" aria-selected="${!build}" data-act="home-mode" data-m="ask">${I('chat', 's')}向本体提问</button>
-      <button role="tab" aria-selected="${build}" data-act="home-mode" data-m="build">${I('plus', 's')}新建本体</button>
-      <i class="hmode-ink" aria-hidden="true"></i>
-    </div>
     ${build
       ? `<p class="kicker">描述业务范围，获取构建方式建议</p>`
       : refs.length > 1 ? `<p class="kicker"><i class="okdot"></i>参考 ${refs.map(id => esc(ontNameOf(id))).join('、')}</p>` : `<p class="kicker"><i class="okdot" aria-hidden="true"></i>回答只基于 <button class="link" data-act="view" data-v="ontology" data-o="${o.id}">${esc(scopeText())}</button><span class="sep">·</span><span class="mono">${o.concepts} 概念 · ${o.instances} 实例 · ${o.relations} 关系 · ${o.docs} 份原文</span></p>`}
     <div id="homeSlot"></div>
     <div class="home-alt">
       <button class="ghost" data-act="automatic-upload">${I('layers','s')}上传文档，自动构建</button>
-      <button class="ghost" data-act="upload">${I('upload', 's')}${build ? '上传材料' : '上传文件，补充或新建本体'}</button>
+      <button class="ghost" data-act="upload">${I('upload', 's')}${build ? '上传材料' : '添加附件'}</button>
       <button class="ghost" data-act="at-agent">${I('at', 's')}${build ? '调用 Agent' : '引用本体或 Agent'}</button>
       ${build ? '' : `<button class="ghost" data-act="browse">${I('layers', 's')}浏览本体结构</button>`}
       ${build ? '' : `<details class="recommended" open><summary class="ghost">推荐问题${I('down', 's')}</summary>
@@ -250,10 +244,10 @@ function composerHTML() {
     <div class="mention" id="mention" role="listbox" aria-label="选择本体或 Agent" hidden></div>
     <div class="reference-list" id="references" hidden></div>
     <div class="attach" id="attach" hidden></div>
-    <label class="sr" for="q">向本体提问</label>
+    <label class="sr" for="q">提问或描述要构建的本体</label>
     <div class="qline"><span id="cagent"></span><textarea id="q" rows="1" placeholder="${esc(composerPlaceholder())}" aria-autocomplete="list" aria-controls="mention"></textarea><button type="button" id="acceptQuestion" class="accept-question" data-act="accept-question" title="按 Tab 填入推荐问题" hidden><kbd>Tab</kbd> 填入</button></div>
     <div class="cbar">
-      <button type="button" class="cbtn" data-act="upload" title="上传文件，补充或新建本体">${I('clip')}<span>文件</span></button>
+      <button type="button" class="cbtn" data-act="upload" title="添加附件">${I('clip')}<span>文件</span></button>
       <button type="button" class="cbtn" data-act="at-agent" title="引用本体或调用 Agent（输入 @）">${I('at')}<span>引用</span></button>
       <button type="button" class="cbtn scope" data-act="scope" title="切换问答依据的本体">${I('diamond', 's')}<span id="cscope">${esc(scopeText())}</span></button>
       <span class="chint">@ 本体或 Agent · Enter 发送</span>
@@ -263,7 +257,7 @@ function composerHTML() {
 }
 function suggestedQuestion() {
   if (STATE.turns.length) return followUpQuestions()[0] || '';
-  if (STATE.homeMode !== 'ask' || !STATE.scope || STATE.attach || (STATE.agent && agentBase(STATE.agent) !== 'qa')) return '';
+  if (!STATE.scope || STATE.attach || (STATE.agent && agentBase(STATE.agent) !== 'qa')) return '';
   return homeQuestions()[0]?.q || '';
 }
 function acceptQuestion() {
@@ -275,7 +269,7 @@ function acceptQuestion() {
 function composerPlaceholder(suggestion = suggestedQuestion()) {
   if (suggestion) return suggestion;
   const a = STATE.agent;
-  if (a === 'build' || (!a && STATE.homeMode === 'build' && !STATE.turns.length)) return '描述要构建的本体，例如：宽带故障处理，从报障受理到修复回访';
+  if (a === 'build' || (!a && !STATE.scope && !STATE.turns.length)) return '描述要构建的本体，例如：宽带故障处理，从报障受理到修复回访';
   if (a === 'update') return '描述要更新或编辑的内容，例如：把「竣工回单」改名为「竣工归档」';
   return STATE.scope === 'o5' ? '用自然语言提问，例如：什么情况下可以远程修复？' : '用自然语言提问，或说“新建一个……本体”“更新当前本体”';
 }
@@ -567,7 +561,7 @@ function mountTurn(c,turn) {
   const el = document.createElement('article');
   el.className = 'turn'; el.id = id;
   const ag = o.agent && AGENT(o.agent);
-  const basis = o.via === 'mention' ? '@ 指定调用' : o.via === 'mode' ? '新建本体模式' : o.via === 'file' ? '上传文件' : o.via === 'restored' ? '后台任务' : '识别意图：' + (o.intent || INTENT_LABEL[o.agent] || '');
+  const basis = o.via === 'mention' ? '@ 指定调用' : o.via === 'mode' ? '本体构建' : o.via === 'file' ? '上传文件' : o.via === 'restored' ? '后台任务' : '识别意图：' + (o.intent || INTENT_LABEL[o.agent] || '');
   const head = ag && o.agent !== 'qa'
     ? `${agentAv(ag)}<b>${esc(ag.name)}</b><span class="abasis">${esc(basis)}</span>`
     : `${MARK('sm')}<b>KnowKnow</b><span class="abasis">${kind === 'change' ? '本体维护' : '基于 ' + esc(o.refs?.length > 1 ? o.refs.map(ontNameOf).join('、') : scopeText(turn.ds)) + ' · 实例层'}</span>`;

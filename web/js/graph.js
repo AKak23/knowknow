@@ -86,40 +86,40 @@ function nodeLook(m, look) {
   const c = TYPES[m.et].color, concept = m.kind === 'concept';
   const L = {
     halo: { opacity: 0, stroke: LIME, lineWidth: 1, shadowBlur: 0, shadowColor: hexA(LIME, .0) },
-    box: { fill: concept ? hexA(c, .09) : '#0F1318', stroke: hexA(c, concept ? .6 : .45), lineWidth: 1, opacity: 1, lineDash: concept ? [3, 2] : null, shadowBlur: 0, shadowColor: 'rgba(0,0,0,0)' },
+    box: { fill: concept ? hexA(c, .055) : '#FFFFFF', stroke: hexA(c, concept ? .6 : .45), lineWidth: 1, opacity: 1, lineDash: concept ? [3, 2] : null, shadowBlur: 0, shadowColor: 'rgba(0,0,0,0)' },
     dot: { fill: c, opacity: 1 },
-    label: { fill: '#D3DAE3', opacity: 1 },
-    sub: { fill: '#76818F', opacity: 1 }
+    label: { fill: '#1C334B', opacity: 1 },
+    sub: { fill: '#556B7E', opacity: 1 }
   };
   const fade = (a, t = a) => { L.box.opacity = a; L.dot.opacity = a; L.label.opacity = t; L.sub.opacity = t; };
   switch (look) {
-    case 'ghost': fade(.1, .08); break;
-    case 'dim': fade(.22, .2); break;
+    case 'ghost': fade(.19, .18); break;
+    case 'dim': fade(.34, .32); break;
     case 'soft': fade(.75, .72); L.box.stroke = hexA(c, .75); break;
     case 'lit':
-      L.box.stroke = c; L.box.fill = concept ? hexA(c, .16) : hexA(c, .13); L.label.fill = '#FFFFFF'; L.box.lineWidth = 1.2;
-      L.box.shadowBlur = 10; L.box.shadowColor = hexA(c, .35); break;
+      L.box.stroke = c; L.box.fill = concept ? hexA(c, .16) : hexA(c, .13); L.label.fill = '#102C43'; L.box.lineWidth = 1.2;
+      L.box.shadowBlur = 4; L.box.shadowColor = hexA(c, .35); break;
     case 'focus':
-      L.box.stroke = c; L.box.fill = hexA(c, .2); L.label.fill = '#FFFFFF'; L.box.lineWidth = 1.5;
-      L.box.shadowBlur = 18; L.box.shadowColor = hexA(c, .55);
+      L.box.stroke = c; L.box.fill = hexA(c, .2); L.label.fill = '#102C43'; L.box.lineWidth = 1.5;
+      L.box.shadowBlur = 6; L.box.shadowColor = hexA(c, .55);
       L.halo.opacity = 1; L.halo.shadowBlur = 12; L.halo.shadowColor = hexA(LIME, .5); break;
     case 'proposed':
-      L.box.stroke = LIME; L.box.lineDash = [4, 3]; L.box.fill = hexA(LIME, .07); L.label.fill = '#EAFFC0'; L.dot.fill = LIME; break;
+      L.box.stroke = LIME; L.box.lineDash = [4, 3]; L.box.fill = hexA(LIME, .07); L.label.fill = '#066659'; L.dot.fill = LIME; break;
     case 'warn':
-      L.box.stroke = CORAL; L.box.lineDash = [4, 3]; L.box.fill = hexA(CORAL, .1); L.label.fill = '#FFE6DE'; L.box.lineWidth = 1.3;
+      L.box.stroke = CORAL; L.box.lineDash = [4, 3]; L.box.fill = hexA(CORAL, .1); L.label.fill = '#942D21'; L.box.lineWidth = 1.3;
       L.box.shadowBlur = 12; L.box.shadowColor = hexA(CORAL, .35); break;
   }
   const type = TYPES[m.et];
   if (type.fill) {
     L.box.fill = look === 'lit' || look === 'focus' ? type.activeFill : type.fill;
-    L.label.fill = '#F8FAFC';
-    L.sub.fill = '#D5DFE4';
+    L.label.fill = '#1B3245';
+    L.sub.fill = '#46617B';
   }
   if (m.compact) { L.box.fill = L.dot.fill; L.box.stroke = c; }
   return L;
 }
 function edgeLook(m, look) {
-  const base = { line: { stroke: '#3A4553', lineWidth: 1, opacity: 1, lineDash: m.quiet ? [2, 3] : null }, lbl: { fill: '#7E8998', opacity: 1 }, bg: { opacity: .94 } };
+  const base = { line: { stroke: '#95A9BD', lineWidth: 1, opacity: 1, lineDash: m.quiet ? [2, 3] : null }, lbl: { fill: '#455C71', opacity: 1 }, bg: { opacity: .94 } };
   if (m.map) {
     const off = { line: { stroke: '#8A96A6', lineWidth: 1, opacity: 0, lineDash: [2, 4] } };
     if (look === 'mapon') off.line.opacity = .22;
@@ -129,9 +129,9 @@ function edgeLook(m, look) {
   switch (look) {
     case 'ghost': base.line.opacity = .07; base.lbl.opacity = 0; base.bg.opacity = 0; break;
     case 'dim': base.line.opacity = .16; base.lbl.opacity = .12; base.bg.opacity = .12; break;
-    case 'soft': base.line.stroke = '#8C9CB0'; base.line.opacity = .7; base.lbl.fill = '#A9B4C2'; break;
+    case 'soft': base.line.stroke = '#7C94AB'; base.line.opacity = .7; base.lbl.fill = '#506478'; break;
     case 'lit': base.line.stroke = LIME; base.line.lineWidth = 1.6; base.line.lineDash = null; base.lbl.fill = LIME; break;
-    case 'proposed': base.line.stroke = LIME; base.line.lineDash = [5, 4]; base.line.opacity = .9; base.lbl.fill = '#DDF79A'; break;
+    case 'proposed': base.line.stroke = LIME; base.line.lineDash = [5, 4]; base.line.opacity = .9; base.lbl.fill = '#136B61'; break;
     case 'warn': base.line.stroke = CORAL; base.line.lineDash = [4, 3]; base.line.lineWidth = 1.4; base.lbl.fill = CORAL; break;
   }
   return base;
@@ -167,21 +167,21 @@ function registerShapes() {
       }
       if (sh && !concept) {
         group.addShape('path', { attrs: { path: shapePath(sh, w, h, 4), stroke: LIME, lineWidth: 1, fill: 'rgba(0,0,0,0)', opacity: 0 }, name: 'halo', capture: false });
-        box = group.addShape('path', { attrs: { path: shapePath(sh, w, h), fill: '#0F1318', stroke: c, lineWidth: 1, cursor: 'pointer' }, name: 'box', draggable: true });
+        box = group.addShape('path', { attrs: { path: shapePath(sh, w, h), fill: '#FFFFFF', stroke: c, lineWidth: 1, cursor: 'pointer' }, name: 'box', draggable: true });
         group.addShape('path', { attrs: { path: glyphPath(sh, -w / 2 + (sh === 'hex' ? 17 : 15), 0, sh === 'hex' ? 4.2 : 4), fill: c }, name: 'dot', capture: false });
-        group.addShape('text', { attrs: { x: -w / 2 + 26, y: .5, text: cfg.label, fontSize: 12, fontWeight: 500, fontFamily: FONT, fill: '#fff', textBaseline: 'middle', cursor: 'pointer' }, name: 'label', draggable: true });
+        group.addShape('text', { attrs: { x: -w / 2 + 26, y: .5, text: cfg.label, fontSize: 12, fontWeight: 500, fontFamily: FONT, fill: '#18374C', textBaseline: 'middle', cursor: 'pointer' }, name: 'label', draggable: true });
         applyAttrs(group, nodeLook(cfg, cfg.look || 'base'), 0);
         return box;
       }
       group.addShape('rect', { attrs: { x: -w / 2 - 4, y: -h / 2 - 4, width: w + 8, height: h + 8, radius: r + 4, stroke: LIME, lineWidth: 1, fill: 'rgba(0,0,0,0)', opacity: 0 }, name: 'halo', capture: false });
-      box = group.addShape('rect', { attrs: { x: -w / 2, y: -h / 2, width: w, height: h, radius: r, fill: '#0F1318', stroke: c, lineWidth: 1, cursor: 'pointer' }, name: 'box', draggable: true });
+      box = group.addShape('rect', { attrs: { x: -w / 2, y: -h / 2, width: w, height: h, radius: r, fill: '#FFFFFF', stroke: c, lineWidth: 1, cursor: 'pointer' }, name: 'box', draggable: true });
       if (concept) {
         group.addShape('path', { attrs: { path: glyphPath(sh, -w / 2 + 13, 0, 5), fill: c }, name: 'dot', capture: false });
-        group.addShape('text', { attrs: { x: -w / 2 + 25, y: -5, text: cfg.label, fontSize: 13, fontWeight: 600, fontFamily: FONT, fill: '#fff', textBaseline: 'middle', cursor: 'pointer' }, name: 'label', draggable: true });
-        group.addShape('text', { attrs: { x: -w / 2 + 25, y: 10, text: cfg.sub || '', fontSize: 10, fontFamily: MONO, fill: '#76818F', textBaseline: 'middle', cursor: 'pointer' }, name: 'sub', draggable: true });
+        group.addShape('text', { attrs: { x: -w / 2 + 25, y: -5, text: cfg.label, fontSize: 13, fontWeight: 600, fontFamily: FONT, fill: '#18374C', textBaseline: 'middle', cursor: 'pointer' }, name: 'label', draggable: true });
+        group.addShape('text', { attrs: { x: -w / 2 + 25, y: 10, text: cfg.sub || '', fontSize: 10, fontFamily: MONO, fill: '#556B7E', textBaseline: 'middle', cursor: 'pointer' }, name: 'sub', draggable: true });
       } else {
         group.addShape('circle', { attrs: { x: -w / 2 + 12, y: 0, r: 3.4, fill: c }, name: 'dot', capture: false });
-        group.addShape('text', { attrs: { x: -w / 2 + 21, y: .5, text: cfg.label, fontSize: 12, fontWeight: 500, fontFamily: FONT, fill: '#fff', textBaseline: 'middle', cursor: 'pointer' }, name: 'label', draggable: true });
+        group.addShape('text', { attrs: { x: -w / 2 + 21, y: .5, text: cfg.label, fontSize: 12, fontWeight: 500, fontFamily: FONT, fill: '#18374C', textBaseline: 'middle', cursor: 'pointer' }, name: 'label', draggable: true });
       }
       applyAttrs(group, nodeLook(cfg, cfg.look || 'base'), 0);
       return box;
@@ -210,15 +210,15 @@ function registerShapes() {
         mid = { x: (s.x + t.x) / 2, y: (s.y + t.y) / 2 };
       }
       const line = group.addShape('path', {
-        attrs: { path, stroke: '#3A4553', lineWidth: 1, lineAppendWidth: 8, cursor: cfg.map ? 'default' : 'pointer',
-          endArrow: cfg.map ? false : { path: G6.Arrow.triangle(5, 6, 2), d: 2, fill: '#3A4553', stroke: '#3A4553' } },
+        attrs: { path, stroke: '#95A9BD', lineWidth: 1, lineAppendWidth: 8, cursor: cfg.map ? 'default' : 'pointer',
+          endArrow: cfg.map ? false : { path: G6.Arrow.triangle(5, 6, 2), d: 2, fill: '#95A9BD', stroke: '#95A9BD' } },
         name: 'line'
       });
       if (cfg.map) line.set('capture', false);
       if (cfg.label && !cfg.map) {
         const fs = cfg.quiet ? 9.5 : 10.5, w = textW(cfg.label, fs, 400) + 8;
-        group.addShape('rect', { attrs: { x: mid.x - w / 2, y: mid.y - 8, width: w, height: 16, radius: 3, fill: '#090B0E' }, name: 'bg', capture: !!cfg.editable });
-        group.addShape('text', { attrs: { x: mid.x, y: mid.y + .5, text: cfg.label, fontSize: fs, fontFamily: FONT, fill: '#7E8998', textAlign: 'center', textBaseline: 'middle' }, name: 'lbl', capture: !!cfg.editable });
+        group.addShape('rect', { attrs: { x: mid.x - w / 2, y: mid.y - 8, width: w, height: 16, radius: 3, fill: '#FFFFFF' }, name: 'bg', capture: !!cfg.editable });
+        group.addShape('text', { attrs: { x: mid.x, y: mid.y + .5, text: cfg.label, fontSize: fs, fontFamily: FONT, fill: '#455C71', textAlign: 'center', textBaseline: 'middle' }, name: 'lbl', capture: !!cfg.editable });
       }
       applyAttrs(group, edgeLook(cfg, cfg.look || (cfg.map ? 'off' : 'base')), 0);
       return line;
@@ -269,10 +269,10 @@ function drawPlanes(g = GEO) {
     grp.addShape('polygon', { attrs: { points: c, fill: schema ? 'l(90) 0:rgba(180,155,255,0.055) 1:rgba(180,155,255,0.015)' : 'l(90) 0:rgba(125,180,255,0.05) 1:rgba(125,180,255,0.012)',
       stroke: schema ? 'rgba(180,165,235,0.32)' : 'rgba(140,170,210,0.3)', lineWidth: 1, lineDash: schema ? [4, 4] : null }, capture: false });
     const lerp = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
-    for (let i = 1; i < 12; i++) { const t = i / 12, a = lerp(c[0], c[1], t), b = lerp(c[3], c[2], t); grp.addShape('path', { attrs: { path: [['M', ...a], ['L', ...b]], stroke: 'rgba(160,180,210,0.045)', lineWidth: 1 }, capture: false }); }
-    for (let i = 1; i < 5; i++) { const t = i / 5, a = lerp(c[0], c[3], t), b = lerp(c[1], c[2], t); grp.addShape('path', { attrs: { path: [['M', ...a], ['L', ...b]], stroke: 'rgba(160,180,210,0.045)', lineWidth: 1 }, capture: false }); }
+    for (let i = 1; i < 12; i++) { const t = i / 12, a = lerp(c[0], c[1], t), b = lerp(c[3], c[2], t); grp.addShape('path', { attrs: { path: [['M', ...a], ['L', ...b]], stroke: 'rgba(120,150,185,0.10)', lineWidth: 1 }, capture: false }); }
+    for (let i = 1; i < 5; i++) { const t = i / 5, a = lerp(c[0], c[3], t), b = lerp(c[1], c[2], t); grp.addShape('path', { attrs: { path: [['M', ...a], ['L', ...b]], stroke: 'rgba(120,150,185,0.10)', lineWidth: 1 }, capture: false }); }
     for (let i = 0; i <= 40; i++) { const t = i / 40, a = lerp(c[3], c[2], t), major = i % 10 === 0; grp.addShape('path', { attrs: { path: [['M', a[0], a[1]], ['L', a[0] - (g.S ? 2 : 0), a[1] + (major ? 7 : 4)]], stroke: major ? 'rgba(170,185,205,0.5)' : 'rgba(170,185,205,0.22)', lineWidth: 1 }, capture: false }); }
-    grp.addShape('text', { attrs: { x: c[0][0] + 2, y: c[0][1] - 9, text: schema ? '本体层' : '实例层', fontSize: 12, fontWeight: 600, fontFamily: FONT, fill: schema ? '#CFC4F2' : '#BCD4F2', textBaseline: 'bottom' }, capture: false });
+    grp.addShape('text', { attrs: { x: c[0][0] + 2, y: c[0][1] - 9, text: schema ? '本体层' : '实例层', fontSize: 12, fontWeight: 600, fontFamily: FONT, fill: schema ? '#594091' : '#244F89', textBaseline: 'bottom' }, capture: false });
     grp.addShape('text', { attrs: { x: c[0][0] + 48, y: c[0][1] - 9.5, text: schema ? `L1 · SCHEMA · ${counts.schema} 概念` : `L0 · INSTANCE · ${counts.inst} 实例`, fontSize: 10, fontFamily: MONO, fill: '#6E7987', textBaseline: 'bottom' }, capture: false });
     grp.addShape('text', { attrs: { x: c[2][0], y: c[2][1] + 12, text: ownersOnCanvas().length > 1 ? ontNameOf(owner) : schema ? '定义：概念 · 属性 · 关系模式' : '具体对象 · 挂靠原文片段', fontSize: 10, fontFamily: FONT, fill: '#5B6573', textAlign: 'right', textBaseline: 'top' }, capture: false });
   }
@@ -359,7 +359,7 @@ function paintEdge(id, look, dur = 0, draw = false) {
     if (!len) return;
     line.attr({ lineDash: [0, len] });
     line.animate(r => ({ lineDash: [len * r, len] }), { duration: dur, easing: 'easeCubicOut', callback: () => line.attr('lineDash', edgeLook(m, m.look).line.lineDash) });
-    const comet = grp.addShape('circle', { attrs: { x: 0, y: 0, r: 2.6, fill: '#F4FFD9', shadowBlur: 10, shadowColor: LIME, opacity: 0 }, name: 'comet', capture: false });
+    const comet = grp.addShape('circle', { attrs: { x: 0, y: 0, r: 2.6, fill: '#086055', shadowBlur: 10, shadowColor: LIME, opacity: 0 }, name: 'comet', capture: false });
     comet.animate(r => { const p = line.getPoint(Math.min(r, .999)); return { x: p.x, y: p.y, opacity: r < .9 ? 1 : (1 - r) * 10 }; }, { duration: dur, easing: 'easeCubicOut', callback: () => comet.remove(true) });
   }
 }

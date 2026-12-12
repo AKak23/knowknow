@@ -11,10 +11,36 @@ const ACTIONS = {
   'wiki-page': b=>wikiOpen(b.dataset.id),
   'project-tab': b=>{projectTab=b.dataset.id;renderFilesPage();},
   'dispatch-note': ()=>prefillUpdate('补充：工单派单粒度为'),
-  'lib-view': b=>{clearFileFilters();library.view=b.dataset.id;renderFilesPage();},
+  'lib-view': b=>switchLibraryView(b.dataset.id),
+  'project-list': ()=>enterProject(),
+  'clear-files': ()=>{
+    const project=library.project;
+    clearFileFilters();
+    if(library.view==='projects') library.project=project;
+    renderFilesPage();
+  },
+  'back-files': ()=>{
+    $('.library').classList.remove('show-detail');
+    $('.frow.on .fname')?.focus();
+  },
+  'back-source': ()=>{
+    const target=library.returnTo;
+    library.returnTo=null;
+    if(target.view==='projects')switchLibraryView('projects');
+    else setView(target.view);
+  },
+  'build-from-file': async b=>{
+    const doc=docById(b.dataset.id);
+    const project=library.view==='projects'?library.project:null;
+    const name=doc.name.replace(/\.[^.]+$/,'').slice(0,76)+'本体';
+    const c=newChat(project,{mode:'build'});
+    const t=addTurn('从《'+doc.name+'》新建本体','build',{agent:'build',via:'file'});
+    t.build={name,docs:[doc.id],template:'blank',note:'',mode:modelBuild?'native':'local'};
+    renderBuild(t);await storeChat(c);
+  },
   'lib-project': b=>enterProject(b.dataset.id),
   'project-add': b=>addProjectFiles(b.dataset.id),
-  'project-attach': b=>attachProjectFiles(b.dataset.id),
+  'project-attach': b=>lockedButton(b,()=>attachProjectFiles(b.dataset.id)),
   'project-upload': b=>uploadDialog([],b.dataset.id),
   'lib-new-project': ()=>projectDialog(),
   'lib-open-upload': ()=>uploadDialog(),
@@ -24,6 +50,7 @@ const ACTIONS = {
   'lib-original': b=>getOriginal(b.dataset.id),
   'relation-new': ()=>relationDialog(),
   'relation-rename': b=>relationDialog(b.dataset.id),
+  'edit-instance': b=>editInstance(b.dataset.o,b.dataset.id),
   'node-new': ()=>nodeDialog(),
   'node-rename': b=>nodeDialog(b.dataset.id),
   'node-version': ()=>versionDialog(),
@@ -90,7 +117,7 @@ const ACTIONS = {
   crow: b => selectConceptRow(b.dataset.id),
   'goto-ent': b => { const o = b.dataset.o || dsOfNode(b.dataset.id); showDS(o); focusEntity(b.dataset.id); },
   'open-doc': b => setView('files', { doc: b.dataset.id, chunk: b.dataset.c }),
-  file: b => { STATE.fileSel = b.dataset.id; renderFilesPage(); },
+  file: b => selectFile(b.dataset.id),
   ffilter: b => { STATE.fileFilter = b.dataset.k; renderFilesPage(); },
 
   /* conversations & projects */
@@ -99,13 +126,10 @@ const ACTIONS = {
   'move-chat': b => { closeMenu(); moveChat(b.dataset.id, b.dataset.p || null); },
   'proj-new': b => { closeMenu(); projectDialog(b.dataset.chat); },
   'proj-create': b => createProject(b.dataset.chat),
-  'proj-toggle': b => { const p = PROJECTS.find(x => x.id === b.dataset.id); p.open = !p.open; saveOrg(); renderSide(); },
-  'proj-chat': b => { const p = PROJECTS.find(x => x.id === b.dataset.id); p.open = true; newChat(p.id); toast(`${I('folder', 's')} 新对话会归入「${esc(p.name)}」`); },
+  'proj-toggle': b => { const p = PROJECTS.find(x => x.id === b.dataset.id); p.open = !p.open; persist('project',p.id,p).catch(showError); renderSide(); },
+  'proj-chat': b => { const p = PROJECTS.find(x => x.id === b.dataset.id); p.open = true; persist('project',p.id,p).catch(showError); newChat(p.id); toast(`${I('folder', 's')} 新对话会归入「${esc(p.name)}」`); },
 
   /* home & build */
-  'home-mode': b => switchHomeMode(b.dataset.m),
-  tpl: b => { STATE.tpl = b.dataset.id; $$('.tpl').forEach(x => { const on = x === b; x.classList.toggle('on', on); x.setAttribute('aria-checked', on); }); },
-  'build-sample': () => submitText('新建「宽带故障处理本体」，覆盖从报障受理到修复回访', { agent: 'build', via: 'mode' }),
   'new-build': () => newChat(null, { mode: 'build' }),
   'use-ont': b => { newChat(null, { scope: b.dataset.id }); toast(`新对话基于「${esc(ontNameOf(b.dataset.id))}」回答`); },
   'ont-agent': b => { newChat(null, {scope:b.dataset.id}); setAgent('update'); $('#q').focus(); toast('描述要更新的内容，或上传新材料'); },
@@ -145,7 +169,7 @@ function onClick(e) {
     return;
   }
   const fn = ACTIONS[b.dataset.act];
-  if (fn) { e.preventDefault(); Promise.resolve(fn(b)).catch(showError); }
+  if (fn) { e.preventDefault(); try {Promise.resolve(fn(b)).catch(showError);} catch(err){showError(err);} }
 }
 function typing() { const a = document.activeElement; return a && (a.tagName === 'TEXTAREA' || a.tagName === 'INPUT' || a.isContentEditable); }
 function onKey(e) {
@@ -210,7 +234,7 @@ function init() {
     const t = e.target;
     if (t.id === 'q') { autosize(); updateMention(); }
     if (t.id === 'project-query') { library.projectQuery=t.value; $('.project-grid').innerHTML=projectResults(); }
-    if (t.id === 'fq') { STATE.fileQuery = t.value; const pos = t.selectionStart; renderFilesPage(); const f = $('#fq'); f.focus(); f.setSelectionRange(pos, pos); }
+    if (t.id === 'fq') { STATE.fileQuery = t.value; renderFileResults(); }
   });
   document.addEventListener('keydown', e => {
     if (e.target.id === 'q' && e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('#composer').requestSubmit(); }

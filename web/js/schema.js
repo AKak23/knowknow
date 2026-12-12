@@ -16,7 +16,10 @@ function schemaDiff(id) {
   for(const n of concepts){
     const old=base.concepts.find(c=>c.id===n.id);
     if(!old)changes.push(['+','节点',n.name]);
-    else if(old.name!==n.name)changes.push(['~','节点',old.name+' → '+n.name]);
+    else {
+      if(old.name!==n.name)changes.push(['~','节点',old.name+' → '+n.name]);
+      if(old.def!==n.def)changes.push(['~','概念定义',n.name+' · '+n.def]);
+    }
   }
   for(const edge of schema){
     const old=base.schema.find(e=>e.id===edge.id);
@@ -70,8 +73,9 @@ function applyRelation(form) {
 function nodeDialog(id) {
   const node=workingConcepts(STATE.ontSel).find(n=>n.id===id);
   hideTip();
-  modal(node?'重命名节点':'新建概念节点',`<form id="node-form" data-node="${esc(id||'')}"><label class="field"><span>节点名称</span><input name="nodeName" required maxlength="32" placeholder="例如：客户订单" value="${esc(node?.name||'')}"></label>
-    ${node?'':`<label class="field"><span>节点类型</span><select name="kind">${options(Object.entries(TYPES).map(([k,t])=>[k,t.name]),'data')}</select></label><label class="field"><span>概念定义（选填）</span><textarea name="definition" maxlength="300" rows="2"></textarea></label>`}
+  modal(node?'编辑概念':'新建概念节点',`<form id="node-form" data-node="${esc(id||'')}"><label class="field"><span>节点名称</span><input name="nodeName" required maxlength="80" placeholder="例如：客户订单" value="${esc(node?.name||'')}"></label>
+    ${node?'':`<label class="field"><span>节点类型</span><select name="kind">${options(Object.entries(TYPES).map(([k,t])=>[k,t.name]),'data')}</select></label>`}
+    <label class="field"><span>概念定义（选填）</span><textarea name="definition" maxlength="2000" rows="4">${esc(node?.def||'')}</textarea></label>
     <div class="pacts"><button class="tbtn primary" type="submit">${node?'应用修改':'添加节点'}</button><button type="button" class="tbtn ghost" data-act="dclose">取消</button></div></form>`);
   const input=$('#node-form input');input.focus();input.select();
 }
@@ -81,7 +85,7 @@ function applyNode(form) {
     field.setCustomValidity(name?'本体中已有同名节点':'请输入节点名称');field.reportValidity();field.oninput=()=>field.setCustomValidity('');return;
   }
   let selected=nodeId, next;
-  if(nodeId) next=nodes.map(n=>n.id===nodeId?{...n,name}:n);
+  if(nodeId) next=nodes.map(n=>n.id===nodeId?{...n,name,def:form.elements.definition.value.trim()}:n);
   else {
     selected='concept_'+uid().replaceAll('-','');
     const slots=[];
@@ -109,3 +113,44 @@ document.addEventListener('submit',e=>{
   if(e.target.id==='node-form'){e.preventDefault();applyNode(e.target);}
   if(e.target.id==='version-form'){e.preventDefault();commitSchema(e.target);}
 });
+
+// Open a version-bound form from the instance list, including namesakes.
+function editInstance(owner,id) {
+  const graph=DATASETS[owner], info=ONTS.find(o=>o.id===owner);
+  const node=graph?.instances.find(i=>i.id===id);
+  if (!info || !node) return toast('此实例已变更，请刷新本体');
+  const fields=Object.keys(node.props||{});
+  const kind=graph.concepts.find(c=>c.id===conceptOf(node))?.name;
+  modal('编辑实例',`<form id="instance-form">
+    <p class="muted sm">${esc(info.name)} v${info.version} · ${esc(kind)} · ${esc(node.name)}</p>
+    <label class="field"><span>修改内容</span><select name="operation">
+      <option value="rename">实例名称</option><option value="property">设置属性</option></select></label>
+    <label class="field" id="property-field" hidden><span>属性名称</span><input name="key" list="property-keys" maxlength="80" placeholder="选择已有属性或输入新名称">
+      <datalist id="property-keys">${options(fields.map(k=>[k,k]))}</datalist></label>
+    <label class="field"><span id="instance-label">新名称</span><input name="value" required maxlength="80" value="${esc(node.name)}"></label>
+    <p class="muted sm">将保存为 v${info.version+1}。原文不变，手动设置的属性会标记为人工修改。</p>
+    <div class="pacts"><button class="tbtn primary" type="submit">保存新版本</button><button class="tbtn" type="button" data-act="dclose">取消</button></div>
+  </form>`);
+  const form=$('#instance-form');
+  const {operation,key,value}=form.elements;
+  const update=()=>{value.value=fields.includes(key.value)?node.props[key.value]:'';};
+  key.oninput=update;
+  operation.onchange=()=>{
+    const prop=operation.value==='property';
+    $('#property-field').hidden=!prop;key.required=prop;
+    $('#instance-label').textContent=prop?'属性值':'新名称';
+    value.maxLength=prop?1000:80;
+    if (prop){key.value=fields[0]||'';update();key.focus();}
+    else {value.value=node.name;value.select();}
+  };
+  form.onsubmit=e=>{
+    e.preventDefault();
+    lockedButton(form.querySelector('[type=submit]'), async()=>{
+      const edit=operation.value==='property'?{key:key.value,value:value.value}:{name:value.value};
+      const saved=await api('version',{owner,version:info.version,operation:operation.value,
+        node:id,old:node.name,...edit});
+      await refresh();
+      $('#dlg').close();renderOntologyPage();toast('已保存 v'+saved.version);
+    }).catch(showError);
+  };
+}

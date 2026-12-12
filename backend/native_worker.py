@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 
 from . import store
-from .native_build import is_kimi_coding, settings, write_state
+from .native_build import is_kimi_coding, is_mimo_flash, settings, write_state
 from .native_projection import project
 
 
@@ -41,6 +41,7 @@ async def build(path, token, folder):
     # The Kimi coding gateway rejects the extractor's default sampling temperature.
     if is_kimi_coding(config):
         cfg.llm.temperature = 0.6
+    if is_kimi_coding(config) or is_mimo_flash(config):
         cfg.llm.extra_body = {"thinking": {"type": "disabled"}}
         cfg.llm.max_tokens = 12000
     cfg.ontology_profiles['default'].ontology_name=request['name']

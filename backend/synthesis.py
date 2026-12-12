@@ -29,7 +29,7 @@ def plan(graph, question, chunks, sources, ordered, terms):
                       if re.search(r'(?:本文件|本例).{0,20}(?:均为人工构造|均为模拟|均为虚构)',c.get('text',''))}
 
     def add(k, subject=None, role=None, chain=()):
-        if k not in chunks or len(chunks[k].get('text','').strip()) < 30:
+        if k not in chunks or not (chunks[k].get('text') or chunks[k].get('quote','')).strip():
             return
         if not use_examples and (sources[k].doc_id in simulated_docs or
                 re.match(r'^\W*.{0,9}(?:演算|示例|案例)[（(]虚构',chunks[k].get('text',''))):
@@ -110,8 +110,9 @@ def plan(graph, question, chunks, sources, ordered, terms):
         by_doc = defaultdict(list)
         for k in dict.fromkeys([*ordered,*chunks]):
             text=chunks[k].get('text','')
-            if len(text)>=40:
-                by_doc[sources[k].doc_id].append((len(expanded & terms(text)),k))
+            score=len(expanded & terms(text))
+            if score and len(text)>=40:
+                by_doc[sources[k].doc_id].append((score,k))
         for rows in by_doc.values():
             for _, k in sorted(rows,key=lambda pair:-pair[0])[:2]: add(k)
     if not grouped or not selected:

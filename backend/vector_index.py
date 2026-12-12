@@ -1,5 +1,7 @@
 """Local chunk index using KnowKnow's encoder, enriched inputs and original chunk IDs."""
 from array import array
+import atexit
+from concurrent.futures import Future, TimeoutError as WorkerTimeout
 from functools import lru_cache
 import hashlib
 import json
@@ -8,6 +10,8 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import threading
+from http.client import HTTPException
 from types import SimpleNamespace
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
@@ -24,7 +28,18 @@ def config():
     base = json.loads((store.ROOT / 'config/vector.json').read_text())
     custom = Path(os.environ.get('KNOWKNOW_VECTOR_CONFIG', store.ROOT / 'config/vector.local.json'))
     if custom.is_file():
-        base.update(json.loads(custom.read_text()))
+        try:
+            cfg = dict(base, **json.loads(custom.read_text()))
+            if (cfg['provider'] not in ('local','http') or not isinstance(cfg['weights'], dict)
+                    or any(not isinstance(cfg[k],str) for k in ('model','revision','python','model_dir','base_url','api_key'))
+                    or any(type(cfg[k]) is not int or cfg[k]<1 for k in ('batch_size','dimension','top_k'))
+                    or not -1<=cfg['min_cosine']<=1
+                    or not all(math.isfinite(v) and v>=0 for v in cfg['weights'].values())):
+                raise ValueError()
+            return cfg
+        except (ValueError, TypeError, OSError, OverflowError):
+            # Never silently encode into another vector space on a config error.
+            base.update(provider='disabled',error='向量配置有误，已停用向量检索。请检查向量配置文件')
     return base
 
 
@@ -34,7 +49,56 @@ def space(cfg):
     return hashlib.sha256(store.dumps([cfg[k] for k in keys]).encode()).hexdigest()
 
 
+class LocalSession:
+    """Reuse one local encoder, with serialized pipe access and bounded waits."""
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.process = None
+        self.key = None
+
+    def close(self):
+        process, self.process = self.process, None
+        if process is not None:
+            if process.poll() is None:
+                process.kill()
+            process.wait()
+            process.stdin.close()
+            process.stdout.close()
+
+    def encode(self, command, env, key, texts, batch):
+        if not self.lock.acquire(timeout=5):
+            raise VectorError('本地编码器正忙，请稍后重试')
+        try:
+            if self.key!=key or not self.process or self.process.poll() is not None:
+                self.close()
+                self.process=subprocess.Popen(command, env=env, text=True, stdin=subprocess.PIPE,
+                                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+                self.key=key
+            process=self.process
+            result=Future()
+            def exchange():
+                try:
+                    process.stdin.write(json.dumps(dict(texts=texts,batch_size=batch))+'\n')
+                    process.stdin.flush()
+                    result.set_result(json.loads(process.stdout.readline()))
+                except Exception as exc:
+                    result.set_exception(exc)
+            threading.Thread(target=exchange,daemon=True).start()
+            return result.result(timeout=max(30,len(texts)*2))
+        except (WorkerTimeout, OSError, ValueError) as exc:
+            self.close()
+            raise VectorError('本地编码器未完成，本次使用词项与图谱，下次请求将重新加载模型') from exc
+        finally:
+            self.lock.release()
+
+
+_local = LocalSession()
+atexit.register(_local.close)
+
+
 def encode(texts, cfg):
+    if cfg.get('error'):
+        raise VectorError(cfg['error'])
     batch = int(cfg['batch_size'])
     if batch < 1:
         raise VectorError('batch_size 必须为正整数')
@@ -48,10 +112,8 @@ def encode(texts, cfg):
             engine = store.ROOT.parent / 'knowknow-local-dev/knowknow-knowledge-engineering/embed'
             env = dict(os.environ, PYTHONDONTWRITEBYTECODE='1', HF_HUB_OFFLINE='1',
                        PYTHONPATH=os.pathsep.join(map(str, [store.ROOT/'data/embedding-runtime', engine])))
-            run = subprocess.run([python, str(store.ROOT/'backend/vector_worker.py'), str(folder)],
-                                 input=json.dumps(dict(texts=texts, batch_size=batch)), text=True,
-                                 capture_output=True, env=env, timeout=max(90, len(texts)*2), check=True)
-            vectors = json.loads(run.stdout)
+            command=[python,str(store.ROOT/'backend/vector_worker.py'),str(folder)]
+            vectors=_local.encode(command,env,(python,space(cfg)),texts,batch)
         elif cfg['provider'] == 'http':
             url = cfg['base_url'].rstrip('/')
             endpoint = urlsplit(url)
@@ -83,7 +145,7 @@ def encode(texts, cfg):
         return output
     except VectorError:
         raise
-    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
+    except (OSError, ValueError, KeyError, TypeError, OverflowError, HTTPException, subprocess.SubprocessError) as exc:
         raise VectorError('向量编码失败，请核对向量模型、运行环境及配置') from exc
 
 
@@ -115,6 +177,8 @@ def question_vector(question, settings):
 
 
 def search(db, docs, question, cfg):
+    if cfg.get('error'):
+        raise VectorError(cfg['error'])
     scores = {}
     if not docs:
         return scores
@@ -125,6 +189,8 @@ def search(db, docs, question, cfg):
             if vector is None:
                 vector = question_vector(question, store.dumps(cfg))
             values = array('f')
+            if len(buf)!=len(vector)*values.itemsize:
+                raise VectorError('向量索引不完整，请在文件库重建索引')
             values.frombytes(buf)
             if len(values) != len(vector):
                 continue

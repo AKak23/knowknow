@@ -119,7 +119,7 @@ class Handler(BaseHTTPRequestHandler):
                     from backend.model_changes import material_preview
                     review=material_preview(self.server.db,data)
                     change_data=dict(data,proposal=review['proposal'])
-            with store.connection(self.server.db,post and path not in ('/api/query','/api/vector-search','/api/wiki','/api/project-search','/api/file-impact')) as db:
+            with store.connection(self.server.db,post and path not in ('/api/query','/api/trial','/api/vector-search','/api/wiki','/api/project-search','/api/file-impact')) as db:
                 if not post and path=='/api/health':
                     result={'status':'ok','app':'knowknow-workbench','database':str(self.server.db.resolve())}
                 elif not post and path=='/api/catalog':
@@ -129,7 +129,7 @@ class Handler(BaseHTTPRequestHandler):
                     counts, errors = vector_index.status(db,cfg)
                     for doc_info in result['docs']:
                         key = doc_info['id']
-                        doc_info['index'] = dict(count=counts.get(key,0),error=errors.get(key,''),model=cfg['model'],
+                        doc_info['index'] = dict(count=counts.get(key,0),error=cfg.get('error') or errors.get(key,''),model=cfg['model'],
                                                  dimension=cfg['dimension'])
                     result['serviceBuild']=bool(ontology_service.configured_url())
                     result['modelBuild']=native_build.ready()
@@ -153,6 +153,7 @@ class Handler(BaseHTTPRequestHandler):
                     result = dict(pages=pages)
                 elif post and path in ('/api/upload','/api/reindex'):
                     if path=='/api/upload':
+                        store.check_projects(db,doc['projects'])
                         db.execute('INSERT INTO docs VALUES(?,?,?)',(doc['id'],store.dumps(doc),raw))
                     store.document(db,doc['id'])
                     if vector_error:
@@ -182,16 +183,13 @@ class Handler(BaseHTTPRequestHandler):
                     query,history=chat_context.prepare(db,data,private)
                     self.query_progress('retrieving')
                     result=retrieval.query(db,dict(data,question=query),private)
-                    self.query_progress('evidence', count=len({r['chunk'] for r in result['results']}))
                     if query!=data['question'].strip():
                         result['contextQuery']=query
                     result['private']=bool(private)
+                    self.query_progress('evidence',count=len({r['chunk'] for r in result['results']}),
+                                        preview=result if data.get('previewEvidence') else None)
                 elif post and path=='/api/trial':
-                    db.execute('SAVEPOINT trial')
-                    info=ontology.material_change(db,data)
-                    result=retrieval.query(db,dict(scopes=[info['id']],question=data['question']))
-                    db.execute('ROLLBACK TO trial')
-                    db.execute('RELEASE trial')
+                    result=retrieval.trial(db,data)
                 elif post and path in ('/api/material','/api/version','/api/chat-update'):
                     action={'/api/material':ontology.material_change,'/api/version':ontology.edit,'/api/chat-update':chat_updates.change}[path]
                     key=data.get('requestId')
@@ -208,6 +206,8 @@ class Handler(BaseHTTPRequestHandler):
                             db.execute('INSERT INTO requests VALUES(?,?,?)',(key,store.dumps(data),store.dumps(result)))
                 elif post and path=='/api/file-impact':
                     result=source_removal.impact(db,data['id'])
+                elif post and path=='/api/project-files':
+                    result=library_management.add_files(db,data['project'],data['docs'])
                 elif post and path=='/api/file-delete':
                     result=source_removal.delete(db,data['id'],data['expected'])
                 elif post and path=='/api/library-delete':

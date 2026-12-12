@@ -98,13 +98,13 @@ function mountWikiGraph(model){
   const chart=new G6.Graph({plugins:[tooltip],container:el,width:el.clientWidth||800,height:el.clientHeight||510,
     modes:{default:['drag-canvas','zoom-canvas','drag-node']},minZoom:.12,maxZoom:4,
     layout:{type:'force',preventOverlap:true,nodeSpacing:12,linkDistance:108,nodeStrength:-135,edgeStrength:.22,alphaDecay:.07},
-    defaultNode:{labelCfg:{position:'bottom',style:{fontSize:11,fill:'#c9d2db'}},style:{cursor:'pointer',lineWidth:1.5}},
-    nodeStateStyles:{dim:{opacity:.28},selected:{stroke:'#e8ff87',lineWidth:4}},
+    defaultNode:{labelCfg:{position:'bottom',style:{fontSize:11,fill:'#1E3451'}},style:{cursor:'pointer',lineWidth:1.5}},
+    nodeStateStyles:{dim:{opacity:.28},selected:{stroke:'#08695F',lineWidth:4}},
     edgeStateStyles:{dim:{opacity:.12}}});
   wikiCanvas=chart;
   chart.data({nodes:model.nodes.map(p=>({id:p.slug,label:p.title.length>13?p.title.slice(0,12)+'…':p.title,
-    size:14+Math.min(24,Math.sqrt(model.neighbors.get(p.slug).size)*4),style:{fill:wikiTypes[p.page_type][1],stroke:'#27353e'}})),
-    edges:model.edges.map(e=>({...e,style:e.kind==='source'?{stroke:'#53626f',lineDash:[4,3]}:{stroke:'#81a698',endArrow:true}}))});
+    size:14+Math.min(24,Math.sqrt(model.neighbors.get(p.slug).size)*4),style:{fill:wikiTypes[p.page_type][1],stroke:'#FFFFFF'}})),
+    edges:model.edges.map(e=>({...e,style:e.kind==='source'?{stroke:'#9EADB9',lineDash:[4,3]}:{stroke:'#688E8A',endArrow:true}}))});
   chart.once('afterlayout',()=>{if(wikiCanvas===chart){chart.fitView(28);
     // Keep nearby titles from painting over one another. Hover always shows the full title.
     const accepted=[], ctx=document.createElement('canvas').getContext('2d');ctx.font='11px sans-serif';

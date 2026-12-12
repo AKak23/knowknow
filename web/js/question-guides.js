@@ -79,8 +79,8 @@ function questionKey(q) {
 
 function followUpQuestions() {
   const last = STATE.turns.at(-1);
-  if (!last?.answer || STATE.busy || STATE.attach || STATE.homeMode !== 'ask' ||
-      (STATE.agent && agentBase(STATE.agent) !== 'qa') || !STATE.scope || chatScopes().length !== 1) return [];
+  if (!last?.answer || STATE.busy || STATE.attach || !STATE.scope ||
+      (STATE.agent && agentBase(STATE.agent) !== 'qa') || chatScopes().length !== 1) return [];
   const guide = questionGuide(STATE.scope);
   if (!guide) return [];
   const dataset = chatDataset(curChat(), STATE.scope);

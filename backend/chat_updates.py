@@ -60,7 +60,9 @@ def snapshots(db, chat, scopes, expected=None):
         if row:
             ids[owner] = row['id']
             info, _ = store.published(db, owner)
-            result[owner] = (dict(info, version=row['base']), json.loads(row['graph']))
+            if row['base'] != info['version']:
+                raise store.Conflict('发布版本已更新，请结束试用后重新核对本体')
+            result[owner] = (info, json.loads(row['graph']))
     if expected is not None and expected != ids:
         raise store.Conflict('本会话的试用版本已变化，请刷新后重新提问')
     return result

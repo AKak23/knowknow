@@ -3,7 +3,11 @@
     await refresh(true);
     init();
   } catch (error) {
-    document.querySelector('#chatView').textContent = '工作台加载失败。' + error.message;
+    const view=document.querySelector('#chatView');
+    view.textContent='工作台加载失败。'+error.message;
+    const retry=document.createElement('button');
+    retry.className='tbtn';retry.textContent='重新加载';retry.onclick=()=>location.reload();
+    view.appendChild(retry);
     console.error(error);
   }
 })();

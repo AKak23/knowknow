@@ -1,5 +1,6 @@
 """Prepare source-grounded changes for review. Publishing never calls the model twice."""
 import json
+from http.client import HTTPException
 from urllib.error import URLError
 from urllib.request import Request, urlopen
 
@@ -7,13 +8,14 @@ from . import chat_updates, native_build, ontology, store
 
 
 class GatewayUnavailable(Exception):
-    pass
+    def __init__(self, source='gateway-failed'):
+        self.source = source
 
 
 def response(instruction, data):
     cfg=native_build.settings()
     if not cfg.get('base_url') or not cfg.get('model'):
-        raise ValueError('请先配置模型网关，或显式选择本地规则')
+        raise GatewayUnavailable('unconfigured')
     headers={'Content-Type':'application/json'}
     if cfg.get('api_key'):
         headers['Authorization']='Bearer '+cfg['api_key'].strip()
@@ -31,7 +33,7 @@ def response(instruction, data):
         if not isinstance(parsed,dict):
             raise ValueError()
         return parsed
-    except (URLError,OSError) as err:
+    except (URLError,OSError,HTTPException) as err:
         raise GatewayUnavailable() from err
     except (ValueError,KeyError,TypeError,IndexError,AttributeError):
         raise ValueError('模型提案格式无效，请重试。') from None
@@ -47,8 +49,8 @@ def edit_intent(data):
         obj=response('解析用户要求的节点编辑。只返回一个 JSON 对象，以下字段须逐字来自用户输入：'
                      +'、'.join(fields)+'。old 是原节点名。name 是新名称。key/value 是属性和值。'
                      '无法确定时返回空对象。',dict(text=text,operation=operation))
-    except GatewayUnavailable:
-        return dict(source='gateway-failed')
+    except GatewayUnavailable as err:
+        return dict(source=err.source)
     if any(not isinstance(obj.get(k),str) or not obj[k].strip() or obj[k] not in text for k in fields):
         raise ValueError('模型未能从指令中确认节点和变更值，请写明原名及新值。')
     return dict(source='model',edit=dict(operation=operation,**{k:obj[k] for k in fields}))
@@ -74,6 +76,7 @@ def material_preview(path,body):
         if (head['id'] if head else None)!=body.get('previous'):
             raise store.Conflict('试用版本已变化，请重新提交')
         if head:
+            store.check_version(info,head['base'])
             graph=json.loads(head['graph'])
     names={c['id']:c['name'] for c in graph['concepts']}
     types=list(names.values())
@@ -93,10 +96,12 @@ def material_preview(path,body):
         related=[dict(name=n['name'],concept=names.get(n.get('concept') or ontology.TYPES[n['type']]['id']))
                  for n in graph['instances'] if any(n['name'] in value for value in batch.values())]
         try:
+            if source!='model':
+                raise GatewayUnavailable(source)
             facts=response(INSTRUCTION,dict(concepts=types,existingInstances=related,
                                            sources=[dict(chunk=k,text=v) for k,v in batch.items()])).get('facts')
-        except GatewayUnavailable:
-            source='gateway-failed'
+        except GatewayUnavailable as err:
+            source=err.source
             subset=[dict(d,chunks=[c for c in d['chunks'] if c['id'] in batch]) for d in docs]
             rows.extend(ontology.candidates(subset))
             continue
@@ -116,6 +121,9 @@ def material_preview(path,body):
     with store.connection(path,True) as db:
         current,_=store.published(db,body['owner'])
         store.check_version(current,body['version'])
+        head=chat_updates.active(db,body['chat'],body['owner']) if body.get('chat') else None
+        if (head['id'] if head else None)!=body.get('previous'):
+            raise store.Conflict('试用版本已变化，请重新提交')
         for key in keys:
             store.document(db,key)
         db.execute('INSERT INTO material_proposals VALUES(?,?,?)',(token,store.dumps(binding(body)),store.dumps(rows)))

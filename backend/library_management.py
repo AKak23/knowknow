@@ -3,6 +3,20 @@ import json
 from . import store
 
 
+def add_files(db, project, files):
+    """Read current memberships inside the write transaction, preserving other projects."""
+    store.check_projects(db,[project])
+    if not isinstance(files,list) or not files or not all(isinstance(k,str) for k in files):
+        raise ValueError('请先选择要添加的文件')
+    for key in dict.fromkeys(files):
+        doc=store.document(db,key)
+        row=db.execute("SELECT rev,data FROM records WHERE kind='membership' AND id=?",(key,)).fetchone()
+        current=json.loads(row['data']) if row else doc.get('projects',store.SEED_MEMBERSHIPS.get(key,[]))
+        if project not in current:
+            store.record(db,'membership',key,row['rev'] if row else 0,current+[project])
+    return {'count':len(set(files))}
+
+
 def delete(db, kind, key, revision):
     if kind == 'chat':
         row=db.execute("SELECT rev FROM records WHERE kind='chat' AND id=?",(key,)).fetchone()

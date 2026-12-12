@@ -3,7 +3,7 @@ const {chromium} = require('playwright');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const url = 'http://127.0.0.1:8767/';
+const url = process.env.KNOWKNOW_REPLAY_URL || 'http://127.0.0.1:8767/';
 const folders = {
   '家庭宽带新装办理说明本体': '家庭宽带',
   '农业演示 · 温室水肥与设备联动': '农业温室',

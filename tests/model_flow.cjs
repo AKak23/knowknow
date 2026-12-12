@@ -191,7 +191,14 @@ function reply(messages) {
     await page.locator('#q').press('Enter');
     const waiting = page.getByRole('status').filter({hasText: '正在根据原文整理回答'});
     await waiting.waitFor();
+    await waiting.getByText('直接查看本地依据').waitFor();
     assert.match(await waiting.innerText(), /已检索到 [1-9]\d* 个原文片段/);
+    await waiting.getByText('直接查看本地依据').click();
+    await page.locator('.note:visible',{hasText:'已使用本轮本体检索结果'}).waitFor();
+    await page.locator('.dep:visible .cite').first().waitFor();
+    await page.locator('#q').fill('星河验收的签单送到哪里？');
+    await page.locator('#q').press('Enter');
+    await waiting.waitFor();
     releaseAnswer();
     const claim = page.locator('.lead:visible', {
       hasText: '签单流向蓝杉平台',

@@ -14,12 +14,18 @@ FEES = re.compile('收费|费用|多少钱|资费|价格')
 # Device and batch IDs often appear inside a longer Chinese display name.
 ENTITY_CODE = re.compile(r'(?<![a-z0-9_-])[a-z][a-z0-9]*(?:-[a-z0-9]+)+(?![a-z0-9_-])', re.I)
 
+def identifiers(text):
+    return {code for code in ENTITY_CODE.findall(text.casefold()) if re.search(r'\d',code)}
+
+
 def mentions(node, text):
     codes = None
     for label in (node['name'], *node.get('aliases', [])):
         if not label:
             continue
         if not ENTITY_CODE.search(label) and label.casefold() in text.casefold():
+            return True
+        if '家庭宽带' in label and label.replace('家庭宽带','家宽') in text:
             return True
         if codes is None:
             codes = set(ENTITY_CODE.findall(text.casefold()))
@@ -47,6 +53,18 @@ def search_one(db, owner, question, dense=None, weights=None, snapshot=None):
             texts[k]=' '.join(str(c.get(f,'')) for f in ('section','before','quote','text','after'))
     if not chunks:
         return [],info
+    requested_codes=identifiers(question)
+    code_hits=set()
+    if requested_codes:
+        # Keep general policy passages, but never substitute the record for
+        # another device/batch just because it has a high cosine score.
+        codes={k:identifiers(text) for k,text in texts.items()}
+        code_hits={k for k,found in codes.items() if found & requested_codes}
+        for n in nodes.values():
+            if identifiers(n['name']) & requested_codes:
+                code_hits.update(k for k in n.get('chunks',[]) if k in chunks)
+        if not code_hits:
+            return [],info
     q=terms(question)
     words={k:terms(v) for k,v in texts.items()}
     df=Counter(t for ts in words.values() for t in ts)
@@ -58,7 +76,7 @@ def search_one(db, owner, question, dense=None, weights=None, snapshot=None):
     if not anchors and re.search('异同|比较|对比|共同',question):
         anchors=[n['id'] for n in nodes.values() if n['type']=='scenario']
     subject=re.match(r'^(?:请问)?(.{2,40}?)(?:还?依赖|需要调用|调用|使用|支撑|的前置条件)',question.strip())
-    if subject and not dense and not anchors and not any(subject[1] in text for text in texts.values()):
+    if subject and not anchors and not re.search('谁|哪些|什么|哪个',subject[1]) and not any(subject[1] in text for text in texts.values()):
         return [],info
     outgoing=defaultdict(list)
     for e in edges:
@@ -95,17 +113,24 @@ def search_one(db, owner, question, dense=None, weights=None, snapshot=None):
                 graph_scores[k]=score
                 paths[k]=dict(id='path_'+owner+'_'+e['id']+'_'+k,nodes=ns+[b],edges=es+[e['id']],chunks=[k],title=label)
     # Do not use a general installation excerpt as evidence of a price.
-    allowed={k for k in chunks if not FEES.search(question) or re.search('收费|费用|计费|资费|价格|元/月',texts[k])}
+    allowed={k for k in chunks if not FEES.search(question) or re.search(r'收费|费用|计费|资费|价格|免费|[¥￥]|\d\s*元',texts[k])}
+    if requested_codes:
+        families={code.rsplit('-',1)[0] for code in requested_codes}
+        allowed={k for k in allowed if k in code_hits or not any(
+            code.rsplit('-',1)[0] in families for code in codes[k])}
     eligible = allowed
     mode, direct = grounded_routes(nodes,edges,question,anchors,chunks)
     direct = [row for row in direct if row[0] in allowed]
+    direct_paths = defaultdict(list)
     if direct:
         allowed = {row[0] for row in direct}
-        for k,ns,es,title in reversed(direct):
-            paths[k] = dict(id='path_'+owner+'_'+'_'.join(es)+'_'+k,nodes=ns,edges=es,chunks=[k],title=title)
+        for k,ns,es,title in direct:
+            path = dict(id='path_'+owner+'_'+'_'.join(es)+'_'+k,nodes=ns,edges=es,chunks=[k],title=title)
+            if path not in direct_paths[k]:
+                direct_paths[k].append(path)
     elif anchors:
         specific = {k for k in allowed if any(a in chunks[k].get('ents',[]) or mentions(nodes[a],texts[k]) for a in anchors)}
-        if specific:
+        if specific or FEES.search(question):
             allowed = specific
     def ranked(scores, candidates):
         ordered = sorted((k for k in candidates if scores.get(k,0)>0), key=lambda k: (-scores[k],k))
@@ -113,7 +138,8 @@ def search_one(db, owner, question, dense=None, weights=None, snapshot=None):
     text_pool = allowed
     if info.get('engine') == 'evidence_first' and not direct:
         # Attribute matches belong to the graph channel; keep lexical scores observable.
-        text_pool = eligible
+        if not FEES.search(question):
+            text_pool = eligible
         concepts = {c['id']: c['name'] for c in g['concepts']}
         for node in nodes.values():
             for field, refs in node.get('propChunks', {}).items():
@@ -123,15 +149,16 @@ def search_one(db, owner, question, dense=None, weights=None, snapshot=None):
                     if k in eligible:
                         graph_scores[k] = max(graph_scores.get(k,0), score)
     channels = {'text':ranked(lexical,text_pool), 'graph':ranked(graph_scores,text_pool),
-                'dense':ranked(dense,chunks)}
+                'dense':ranked(dense,text_pool)}
     blend = rrf_fuse(channels, weights or {})
     ranks = {name:{h.chunk_id:h.rank for h in hits} for name,hits in channels.items()}
-    ordered = dedupe_by_doc(sorted(blend,key=blend.get,reverse=True),sources,6)
+    ordered = dedupe_by_doc(sorted(blend,key=lambda k:(k not in code_hits,-blend[k],k)),sources,6)
     forced = list(dict.fromkeys(row[0] for row in direct))[:12]
     selected = list(dict.fromkeys([*forced,*ordered[:8]]))
     tags, subjects, coverage_paths = {}, [], {}
-    if info.get('engine') == 'evidence_first' and synthesis.requested(question):
-        selected, routes, tags, subjects = synthesis.plan(g, question, chunks, sources, ordered, terms)
+    if info.get('engine') == 'evidence_first' and not direct and synthesis.requested(question):
+        pool = {k:c for k,c in chunks.items() if k in text_pool}
+        selected, routes, tags, subjects = synthesis.plan(g, question, pool, sources, ordered, terms)
         for k, by_subject in routes.items():
             coverage_paths[k] = []
             for name, chain in by_subject.items():
@@ -141,16 +168,27 @@ def search_one(db, owner, question, dense=None, weights=None, snapshot=None):
                 coverage_paths[k].append(dict(subject=name,path=path))
             paths[k] = coverage_paths[k][0]['path']
     results=[]
-    for k in selected:
+    edge_labels = {e['id']:e['label'] for e in edges}
+    # One passage can substantiate multiple edges. Keep each path while the
+    # citation still refers to the original, immutable chunk.
+    paths_by_chunk = [(k,path) for k in selected for path in direct_paths.get(k,[paths.get(k)])]
+    for k,path in paths_by_chunk:
         c=chunks[k]
-        path=paths.get(k)
         results.append(dict(owner=owner,chunk=k,doc=sources[k].doc_id,excerpt=c.get('quote') or c.get('text',''),
                             coverage=tags.get(k,[]), coveragePaths=coverage_paths.get(k,[]), subjects=subjects, retrieval=dict(ranks={name:r[k] for name,r in ranks.items() if k in r},
                                            cosine=round(dense[k],6) if k in dense else None,
                                            rrf=round(blend.get(k,0),6)),
                             path=path,mode=mode if k in forced else '',labels=[nodes[n]['name'] for n in path['nodes']] if path else [],
-                            relations=[next(e['label'] for e in edges if e['id']==i) for i in path['edges']] if path else []))
+                            relations=[edge_labels[i] for i in path['edges']] if path else []))
     return results, info
+
+
+def trial(db, body):
+    from . import ontology
+    def snapshot(conn, info, graph, title, diff):
+        return dict(info, version=1), graph
+    info, graph = ontology.material_change(db, body, writer=snapshot)
+    return query(db, dict(scopes=[info['id']], question=body['question']), {info['id']:(info,graph)})
 
 
 def query(db, body, snapshots=None):
@@ -173,18 +211,28 @@ def query(db, body, snapshots=None):
             dense = {}
             notices.append(str(err))
         hits,info=search_one(db,owner,q,dense,cfg['weights'],snapshot)
+        versions[owner]=info['version']
+        codes=identifiers(q)
+        if codes and not hits:
+            continue
         model_graph |= info.get('engine')=='evidence_first'
         evidence_fields = []
         def add_field(node,kind,key,value,refs):
             item=dict(owner=owner,node=node['id'],kind=kind,name=node['name'],key=key,value=value)
+            if key in node.get('editedProps',[]) or (key in ('概念定义','规则说明') and node.get('definitionEdited')):
+                item['edited']=True
+                refs=[]
             fields.append(item)
             if refs:
                 evidence_fields.append((item,refs))
         for n in graph['instances']:
             if not mentions(n,q):
                 continue
+            if codes and not identifiers(n['name']) & codes:
+                continue
             for key,value in n.get('props',{}).items():
-                if key in q or '属性' in q:
+                field=re.sub(r'（记录 \d+）·*$','',key)
+                if field in q or '属性' in q or (codes and any(len(t)>=2 for t in terms(field)&terms(q))):
                     add_field(n,'instance',key,value,n.get('propChunks',{}).get(key,[]))
         if info.get('engine') == 'evidence_first' and re.search('条件|前置|要求|规则|资格', q):
             concepts = {c['id']: c for c in graph['concepts']}
@@ -194,13 +242,17 @@ def query(db, body, snapshots=None):
                 if rule['type'] == 'rule' and '说明' in rule.get('props', {}):
                     matches = any(terms(concepts[k]['name']) & terms(q) for k in rule.get('scopeConcepts', []) if k in concepts)
                     if matches or rule['name'] in q:
-                        add_field(rule, 'instance', '规则说明', rule['props']['说明'], rule.get('chunks', []))
+                        if '说明' in rule.get('editedProps',[]):
+                            if not any(f['node']==rule['id'] and f['owner']==owner and f['key']=='说明' for f in fields):
+                                add_field(rule, 'instance', '说明', rule['props']['说明'], [])
+                        else:
+                            add_field(rule, 'instance', '规则说明', rule['props']['说明'], rule.get('chunks', []))
             for rule in graph['concepts']:
                 if rule['type'] == 'rule' and (rule['id'] in scoped_rules or rule['name'] in q):
                     add_field(rule, 'concept', '规则说明', rule['def'], rule.get('chunks', []))
         for c in graph['concepts']:
-            if (c['name'] in q and re.search('定义|概念|含义|是什么|属性',q)) or (info.get('engine')=='evidence_first' and re.search('有哪些概念|哪些类型|列出.*概念',q)):
-                add_field(c,'concept','概念定义',c['def'] or c['name'],c.get('chunks',[]))
+            if (c['name'] in q and re.search('定义|概念|含义|是什么|属性',q) and not codes) or (info.get('engine')=='evidence_first' and re.search('有哪些概念|哪些类型|列出.*概念',q)):
+                add_field(c,'concept','概念定义',c['def'] or c['name'],[] if c.get('definitionEdited') else c.get('chunks',[]))
                 if c['attrs']:
                     add_field(c,'concept','属性','、'.join(c['attrs']),c.get('chunks',[]))
         if evidence_fields:
@@ -214,14 +266,13 @@ def query(db, body, snapshots=None):
                         hits.append(dict(owner=owner,doc=key,chunk=k,excerpt=c.get('quote') or c.get('text',''),labels=[],relations=[],path=None,mode=''))
                         seen.add(k)
         results.extend(hits)
-        versions[owner]=info['version']
     summary=[]
     for owner in scopes:
         hits=[r for r in results if r['owner']==owner]
         if not hits:
             continue
         mode=hits[0]['mode']
-        chains=[r['labels'] for r in hits if r['labels']]
+        chains=[r['labels'] for r in hits if r['labels'] and r['mode']==mode]
         def names(values):
             return '、'.join(dict.fromkeys(values))
         if mode=='前置条件':
@@ -232,6 +283,9 @@ def query(db, body, snapshots=None):
             summary.append(names(c[-1] for c in chains)+'支撑'+names(c[0] for c in chains)+'。')
         elif mode=='依赖路径':
             summary.append('关联的支撑系统有'+names(c[-1] for c in chains)+'。')
+        elif mode=='指定关系':
+            summary.append(names(r['labels'][0]+r['relations'][0]+r['labels'][-1]
+                                 for r in hits if r['relations'] and r['mode']==mode)+'。')
     if len(scopes)>1:
         groups=[]
         for owner in scopes:

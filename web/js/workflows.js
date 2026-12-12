@@ -26,8 +26,14 @@ function renderTurn(t) {
   } else if (t.review) renderReview(t);
   else if (t.serviceRequest) watchBuild(t);
   else if (t.build) renderBuild(t);
-  else bodyOf(t).textContent = t.error || '任务尚未完成，请重新提交。';
+  else bodyOf(t).innerHTML = '<p class="note">'+esc(t.error || '上次请求已中断。')+'</p>'+
+    (t.kind==='answer'?'<button class="tbtn sm" data-act="retry-question" data-t="'+t.id+'">重新提问</button>':'');
 }
+ACTIONS['retry-question'] = b => {
+  const t=turnFor(b);
+  if (t.ds!==chatScopes().map(id=>chatDataset(curChat(),id)).join('+')) return toast('请先切换回提问时的本体');
+  return ask(t.q,{agent:t.agent});
+};
 const intakeUploads = new Set();
 const materialSlots = [
   ['procedure','业务处理规程','办理流程、受理条件与业务规则'],
@@ -83,7 +89,7 @@ function renderBuild(t) {
       <input class="ikname" data-build="name" aria-label="本体名称" maxlength="80" value="${esc(b.name)}">
       <div class="tplseg" role="group" aria-label="构建方式">${TEMPLATES.map(x=>`<button type="button" data-act="intake-template" data-id="${x.id}" aria-pressed="${x.id===tpl}" ${(fixed&&x.id!=='telco')||busy?'disabled':''}>${I(x.id==='blank'?'spark':'tpl','s')}${esc(x.name)}${x.id===recommended?'<span class="trec">推荐</span>':''}</button>`).join('')}</div>
       <p class="iknote-s">${esc(fixed?'按所选范围从上传原文抽取概念、实例和关系。':TPL_NOTE[tpl])}</p>
-      ${!fixed?`<label class="field"><span>构建引擎</span><select data-build="mode">${options([['local','本地规则'],['native','模型自动构建（原文证据）'],...(serviceBuild?[['FAST','ontology_ai · FAST'],['DEEP','ontology_ai · DEEP']]:[])],b.mode||'native')}</select></label>`:''}</section>
+      ${!fixed?`<label class="field"><span>构建引擎</span><select data-build="mode">${options([['local','本地规则'],['native','模型自动构建（原文证据）'],...(serviceBuild?[['FAST','ontology_ai · FAST'],['DEEP','ontology_ai · DEEP']]:[])],b.mode||(modelBuild?'native':'local'))}</select></label>`:''}</section>
     <section class="iks"><h5><i>02</i>业务范围<span>可调整</span></h5>
       <div class="chips">${scopes.length?scopes.map(([id,name])=>`<button type="button" class="schip" data-act="intake-scope" data-id="${esc(id)}" aria-pressed="${selected.includes(id)}">${I(selected.includes(id)?'check':'plus','s')}${esc(name)}</button>`).join(''):'<input class="ikname" data-build="scopeText" aria-label="业务范围" placeholder="填写希望覆盖的业务范围" value="'+esc(b.scopeText??b.name.replace(/本体$/,''))+'">'}</div></section>
     <section class="iks"><h5><i>03</i>材料<span>已收到 ${received} 份材料</span></h5><ul class="mats">${rows}</ul>
@@ -108,6 +114,16 @@ ACTIONS['intake-remove']=b=>{
   const t=intakeTurn(b);t.build.docs=t.build.docs.filter(id=>id!==b.dataset.id);
   return saveIntake(t);
 };
+function activateBuild(t) {
+  const c=chatOf(t.id);
+  if (!c || c.scope!==t.ds || c.turns.at(-1)!==t || !DATASETS[t.done.owner]) return;
+  c.scope=t.done.owner;c.references=[];
+  if(c===curChat()){
+    STATE.scope=c.scope;STATE.attachMode='merge';
+    setAgent(null);syncCanvas(c);refreshScopeLabels();renderTop();
+  }
+  return storeChat(c);
+}
 const watching = new Set();
 async function watchBuild(t, onAccepted) {
   if (watching.has(t.id)) return;
@@ -130,7 +146,7 @@ async function watchBuild(t, onAccepted) {
           const o=state.ontology;
           t.done={owner:o.id,fixedBuild:state.fixedBuild || req.preset==='broadband',title:(state.fallbackReason?'模型网关访问失败 · ':'')+(state.fixedBuild?'已使用家庭宽带模板 · ':'')+o.name+' v'+o.version+(state.reused?' · 已使用相同材料的已核验版本 · ':' 已发布 · ')+state.chunks+' 个原文片段、'+o.concepts+' 个概念、'+o.instances+' 个实例、'+o.relations+' 条关系'};
           delete t.serviceRequest; delete t.build;
-          await storeChat(chatOf(t.id)); await refresh(); renderTurn(t); calculateRuns(); renderSide();
+          await storeChat(chatOf(t.id)); await refresh(); await activateBuild(t);renderTurn(t); calculateRuns(); renderSide();
           if(t.done.fixedBuild && curChat()===chatOf(t.id) && STATE.view==='chat' && curChat().turns.at(-1)===t){
             showDS(o.id); scene({all:'base',camera:'fit'}); renderInspector();
           }
@@ -139,6 +155,9 @@ async function watchBuild(t, onAccepted) {
         if(state.status==='FAILED'){
           delete t.serviceRequest;
           t.error=state.error;
+          t.build ||= {name:req.name,template:'blank',docs:req.docs,note:req.note||'',mode:'native'};
+          if(t.build.preset==='broadband') delete t.build.preset;
+          if(!t.build.preset) t.error+=' 已保留材料，可重试或切换到本地规则。';
           renderBuild(t);
 
           await storeChat(chatOf(t.id)); renderSide(); return;
@@ -175,7 +194,6 @@ async function watchBuild(t, onAccepted) {
       }
       if (['FAILED', 'EXPIRED', 'CANCELLED', 'COMPLETED_NO_RESULT'].includes(s.status)) {
         delete t.serviceRequest;
-        delete t.build;
         t.error = s.error || s.status;
         renderTurn(t);
         await storeChat(chatOf(t.id));
@@ -185,6 +203,15 @@ async function watchBuild(t, onAccepted) {
     }
   } catch (e) {
     if (!bodyOf(t)) return;
+    if (t.done) {renderTurn(t);showError(e);return;}
+    if (e.status===400 || e.status===409) {
+      delete t.serviceRequest;
+      t.error=e.message;
+      if (t.build && (!modelBuild || t.build.preset)) {delete t.build.preset;t.build.mode='local';}
+      renderTurn(t);
+      await storeChat(chatOf(t.id)).catch(showError);
+      return;
+    }
     bodyOf(t).innerHTML =
       '<p class="lead">' +
       esc(e.message) +
@@ -235,7 +262,7 @@ async function preview(t, payload) {
     facts,
     selected: facts.map((f, i) => i),
     title: payload.owner ? '核对本体更新提案' : '核对「' + payload.name + '」的构建结果',
-    detail: (source==='gateway-failed'?'模型网关访问失败，相关片段已用本地规则提取。':'')+`将关联 ${payload.docs.length} 份材料。抽取到 ${facts.length} 条候选事实，可逐项选择。已关联的原文均可检索。`,
+    detail: (source==='unconfigured'?'未配置模型，已用本地规则提取。':source==='gateway-failed'?'模型网关访问失败，相关片段已用本地规则提取。':'')+`将关联 ${payload.docs.length} 份材料。抽取到 ${facts.length} 条候选事实，可逐项选择。已关联的原文均可检索。`,
   };
   renderTurn(t);
   await storeChat(chatOf(t.id));
@@ -257,14 +284,9 @@ async function submitText(raw, o = {}) {
       }
     const file = STATE.attach,
       c = curChat();
-    const id =
-      o.agent ||
-      STATE.agent ||
-      (STATE.homeMode === 'build' || (file && STATE.attachMode === 'new')
-        ? 'build'
-        : file
-        ? 'update'
-        : detectIntent(text) || 'qa');
+    const intent=detectIntent(text);
+    const build=!c.scope || intent==='build' || (file && STATE.attachMode==='new');
+    const id=o.agent || STATE.agent || (build ? 'build' : file ? 'update' : intent || 'qa');
     const a = AGENT(id);
     if (!a || a.enabled === false) throw Error('该 Agent 已停用');
     const kind = agentBase(id);
@@ -279,7 +301,7 @@ async function submitText(raw, o = {}) {
     STATE.attach = null;
     renderAttach();
     try {
-      const keys = file ? [await uploadFile(file.file)] : [];
+      const keys = file ? [await uploadFile(file.file,c.project?[c.project]:[])] : [];
       if (file) await refresh();
       let edit = file ? null : explicitEdit(text);
       let rename = file ? null : parseNodeRename(text);
@@ -289,13 +311,15 @@ async function submitText(raw, o = {}) {
           (rename || isRename(text))?'rename':null;
         if(op){
           bodyOf(t).textContent='正在解析节点变更…';
-          const plan=await api('edit-intent',{operation:op,text});
+          const explicit=op==='property' ? edit : rename && DATASETS[chatDataset(c,owner)] &&
+            ['instances','concepts'].some(k=>DATASETS[chatDataset(c,owner)][k].some(n=>n.name===rename.old || n.id===rename.old));
+          const plan=explicit?{source:'local'}:await api('edit-intent',{operation:op,text});
           if(plan.source==='model'){
             if(op==='rename'){
               rename={...plan.edit,layer:rename?.layer || (/概念/.test(text)?'concepts':/实例/.test(text)?'instances':undefined)};
               edit=null;
             }else edit=plan.edit;
-          }else editNotice='模型网关访问失败，已按本地指令核对。';
+          }else if(plan.source==='gateway-failed') editNotice='模型网关访问失败，已按本地指令核对。';
         }
       }
       if (kind === 'build') {
@@ -306,7 +330,7 @@ async function submitText(raw, o = {}) {
           docs: keys,
         };
         const broadband = /^(?:(?:我想要?|我要|我希望|希望|请|帮我|想要?|新建|创建|构建|搭建|建立|做|一个|个|关于|的))*家庭宽带(?:业务|新装办理(?:说明)?)?(?:的)?本体[。！!]?$/u;
-        if(demoBuildEnabled && broadband.test(text.replace(/[「」“”"\s]/g,''))){
+        if(modelBuild && demoBuildEnabled && broadband.test(text.replace(/[「」“”"\s]/g,''))){
           t.build.preset='broadband';
           t.build.template='telco';
           t.build.intakeReadyAt = submittedAt + 3000;
@@ -365,6 +389,12 @@ ACTIONS['review-build'] = (b) =>
       draft = t.build;
     if (!draft.name.trim()) throw Error('请填写本体名称');
     const docs = [...draft.docs];
+    if(docs.some(id=>!docById(id)))await refresh();
+    if(docs.some(id=>!docById(id))){
+      draft.docs=docs.filter(id=>docById(id));
+      t.error='部分来源文件已删除，请重新核对剩余材料。';
+      renderBuild(t);await storeChat(chatOf(t.id));return;
+    }
     const choices=intakeScopes(t);
     const scopes=draft.scope || choices.filter(x=>x[2]).map(x=>x[0]);
     const scopeText=choices.length?choices.filter(x=>scopes.includes(x[0])).map(x=>x[1]).join('、'):draft.scopeText;
@@ -374,16 +404,25 @@ ACTIONS['review-build'] = (b) =>
       t.serviceRequest={name:draft.name,docs,mode:'native',preset:'broadband',scope:scopes,note:draft.note,requestId:'job_'+uid()};
       await storeChat(chatOf(t.id));watchBuild(t);return;
     }
-    if(note) docs.push(await textDoc(note,'构建补充说明'));
+    if(note) {
+      if(draft.supplement?.note!==note || !docById(draft.supplement?.id)) {
+        draft.supplement={note,id:await textDoc(note,'构建补充说明')};
+      }
+      if(!docs.includes(draft.supplement.id)) docs.push(draft.supplement.id);
+    }
     if (!docs.length) throw Error('请勾选来源材料，上传文件或填写业务事实');
     const payload = { name: draft.name, template: draft.template, note, docs };
+    if (draft.supplement && !docById(draft.supplement.id)) await refresh();
     delete t.error;
-    const mode=draft.mode || 'native';
+    const mode=draft.mode || (modelBuild?'native':'local');
     if (mode !== 'local') {
       t.serviceRequest = { ...payload, mode, requestId: 'job_'+uid() };
       await storeChat(chatOf(t.id));
       watchBuild(t);
-    } else await preview(t, payload);
+    } else {
+      try {await preview(t,payload);}
+      catch(err){t.error=err.message;renderTurn(t);await storeChat(chatOf(t.id));}
+    }
   });
 ACTIONS['commit-turn'] = (b) =>
   lockedButton(b, async () => {
@@ -407,6 +446,7 @@ ACTIONS['commit-turn'] = (b) =>
     delete t.build;
     await storeChat(chatOf(t.id));
     await refresh();
+    await activateBuild(t);
     renderTurn(t);
     calculateRuns();
     renderSide();
@@ -475,13 +515,13 @@ document.addEventListener('change', async (e) => {
       intakeUploads.add(t.id);renderBuild(t);
       try {
         for(const file of files){
-          const id=await uploadFile(file);
+          const id=await uploadFile(file,c.project?[c.project]:[]);
           t.build.docs.push(id);
           (t.build.materialRoles ||= {})[id]=role;
           (t.build.uploadNames ||= {})[id]=file.name;
           await storeChat(c);
         }
-      } finally { intakeUploads.delete(t.id);renderBuild(t); }
+      } finally { intakeUploads.delete(t.id);if(bodyOf(t))renderBuild(t); }
     } else if (!el.dataset.build) return;
 
     await storeChat(c);
@@ -567,7 +607,7 @@ ACTIONS['link-doc'] = (b) => {
     try {
       await preview(t, { owner, version: ONTS.find((o) => o.id === owner).version, docs: [d.id] });
     } catch (e) {
-      showError(e);
+      t.error=e.message;renderTurn(t);await storeChat(chatOf(t.id));
     }
   };
 };
@@ -575,6 +615,7 @@ ACTIONS['link-doc'] = (b) => {
 ACTIONS['inspect-field'] = (b) => {
   const owner = b.dataset.owner,
     id = b.dataset.id;
+  if (!DATASETS[owner]) return toast('请刷新后再查看本体');
   showDS(owner);
   if (!N[id]) return toast('此记录已从当前版本移除');
   if (b.dataset.kind === 'concept') focusConcept(id);
@@ -584,7 +625,14 @@ ACTIONS['inspect-field'] = (b) => {
 ACTIONS['automatic-upload']=async()=>{
   const data=await api('catalog');
   if(!data.modelBuild){
-    return modal('配置自动构建模型','<p>在项目的 <code>config/model.local.json</code> 中填写 base_url、model 和 API Key，保存后再次点击此入口。支持本机和兼容 Chat Completions 的网关。</p>');
+    modal('选择构建方式','<p>当前没有配置模型。可以用本地规则从文件中提取关系并核对原文，或在 <code>config/model.local.json</code> 配置模型后再试。</p><div class="pacts"><button class="tbtn primary" id="local-intake">用本地规则新建</button></div>');
+    $('#local-intake').onclick=()=>{
+      $('#dlg').close();newChat(null,{mode:'build'});
+      const t=addTurn('用本地规则新建本体','build',{agent:'build'});
+      t.build={name:'新业务本体',template:'blank',docs:[],note:'',mode:'local'};
+      renderBuild(t);storeChat(curChat()).catch(showError);
+    };
+    return;
   }
   modal('上传文档，自动构建',`<form id="automatic-build-form"><label class="field"><span>来源文档</span><input type="file" required multiple name="files" accept=".txt,.md,.csv,.tsv,.json,.docx,.pptx,.xlsx,.pdf"></label><label class="field"><span>本体名称（选填）</span><input name="name" maxlength="80"></label><p class="muted sm">${data.modelBuild?'工作台会将所选文档的正文发送给已配置的模型。':'模型当前未配置。'}${data.demoFallback?'模型不可用时，相同演示材料会自动打开已核验版本。':''}</p><p class="muted sm" role="status"></p><button class="tbtn primary">开始自动构建</button></form>`);
   const form=$('#automatic-build-form');
@@ -594,13 +642,14 @@ ACTIONS['automatic-upload']=async()=>{
       const files=Array.from(form.elements.files.files);
       const name=form.elements.name.value.trim() || files[0].name.replace(/\.[^.]+$/,'').slice(0,76)+'本体';
       const c=newChat(null,{mode:'build'}),t=addTurn('自动构建「'+name+'」','build',{agent:'build'});
-      t.build={name,template:'blank',note:'',docs:[],mode:'native'};
+      t.build={name,template:'blank',note:'',docs:[],uploadNames:{},mode:'native'};
       try{
         for(const [i,file] of files.entries()){
           const message='正在保存并索引材料 '+(i+1)+' / '+files.length+' · '+file.name+'。提交后台前请保留此页面。';
           bodyOf(t).textContent=message;
           form.querySelector('[role=status]').textContent=message;
-          t.build.docs.push(await uploadFile(file));
+          const id=await uploadFile(file);
+          t.build.docs.push(id);t.build.uploadNames[id]=file.name;
           await storeChat(c);
         }
         t.serviceRequest={name,docs:[...t.build.docs],mode:'native',requestId:'job_'+uid()};
