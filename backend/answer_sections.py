@@ -91,6 +91,57 @@ def conflicting_units(text, evidence):
     return {n for n,unit in amounts(text) - stated if any(n==a for a,_ in stated)}
 
 
+# A conservative guard for explicit business relations, not general entailment.
+RELATION = re.compile(r'依赖于?|调用|支撑|接入|支持|允许|包含|使用|登记')
+NEGATION = re.compile(r'(?:并非|不是|不再|不曾|尚未|没有|无需|无须|不需要|不得|不能|不可|禁止|严禁|未|不)(?:直接|间接|再|继续|需要|必须|允许|可以)?$')
+CLAUSES = re.compile(r'[。！？；，,;!?\n]+')
+
+
+def relation_statements(text):
+    for clause in CLAUSES.split(re.sub(r'[ \t*‘’“”\x60]', '', text)):
+        for match in RELATION.finditer(clause):
+            left, right = clause[:match.start()], clause[match.end():]
+            if right.startswith(('关系', '情况', '方式', '条件', '范围', '说明', '规则', '流程')):
+                continue
+            negative = NEGATION.search(left)
+            left = left[:negative.start()] if negative else left
+            left = re.sub(r'(?:需要|必须|直接|间接|主要|可以|已|需|可|将|应)$', '', left)
+            yield (left, match[0].rstrip('于'), right, bool(negative))
+
+
+def unsupported_relation(text, citations):
+    """Citations are (literal, source) pairs. Keep the polarity outside a clipped quote."""
+    statements = list(relation_statements(text))
+    if not statements:
+        return False
+    support = []
+    for literal, source in citations:
+        # Only verbs in the cited span count. Look up their full clause so
+        # cutting "不" off the left edge cannot turn a negative into support.
+        fragments = [part for part in CLAUSES.split(literal) if RELATION.search(part)]
+        for clause in CLAUSES.split(source):
+            for part in fragments:
+                if part in clause:
+                    support.extend(row for row in relation_statements(clause) if row[1] in part)
+                    break
+
+    def same(a, b):
+        return bool(a and b and (a == b or min(len(a), len(b)) >= 2 and (a in b or b in a)))
+
+    for left, verb, right, negative in statements:
+        matches = [s for s in support if s[1] == verb]
+        if verb in ('依赖', '调用', '支撑') and right:
+            # Never combine a subject from one relation with an object from another.
+            if not any((not left or same(left, a)) and same(right, b) and negative == neg
+                       for a, _, b, neg in matches):
+                return True
+        elif matches:
+            comparable = [neg for a, _, b, neg in matches if same(left,a) or same(right,b)]
+            if comparable and negative not in comparable:
+                return True
+    return False
+
+
 def validate(raw, sources, subjects, question=''):
     if not isinstance(raw, list):
         raise ValueError('缺少有序正文')
@@ -103,6 +154,7 @@ def validate(raw, sources, subjects, question=''):
         text, subject = item.get('text'), item.get('subject','')
         refs = []
         handles = []
+        citations = []
         for ref in item.get('refs',[]):
             if isinstance(ref,str): ref={'id':ref}
             if not isinstance(ref,dict): raise ValueError('引用必须使用本轮原文编号')
@@ -111,10 +163,13 @@ def validate(raw, sources, subjects, question=''):
             quote = (record.get('span') if ref.get('quote') is None else locate_quote(record.get('span',record['text']),ref.get('quote'))) if record else None
             if not quote:
                 raise ValueError(f"{ref.get('id')} 的引用无法定位，请从该片段复制较短的连续原句：{str(ref.get('quote'))[:100]}")
+            citations.append((quote,record['text']))
             entry = dict(source=record['chunk'],quote=quote)
             if entry not in refs: refs.append(entry)
         if not isinstance(text,str) or not text.strip() or not refs:
             raise ValueError('每段判断都需要原文引用')
+        if unsupported_relation(text, citations):
+            raise ValueError('关系方向、对象或肯定否定与所引原文不一致，请按原句核对或删除该判断')
         evidence = ' '.join(r['quote'] for r in refs)
         # Table headers often carry the reference year for all rows.
         headers = ' '.join(sources[key]['text'].split('\n',1)[0] for key in handles

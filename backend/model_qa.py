@@ -109,6 +109,7 @@ def synthesize(question, answer, timeout=60, history=None, progress=None):
         if not isinstance(claims,list):
             raise ValueError()
         verified=[]
+        rejected_relation=False
         wanted=identifiers(answer.get('contextQuery',question))
         families={code.rsplit('-',1)[0] for code in wanted}
         for row in claims:
@@ -124,6 +125,9 @@ def synthesize(question, answer, timeout=60, history=None, progress=None):
                 continue
             if answer_sections.conflicting_units(text,literal):
                 continue
+            if answer_sections.unsupported_relation(text, [(literal, lookup[key])]):
+                rejected_relation=True
+                continue
             cited=identifiers(literal)
             if identifiers(text) - cited or (not cited & wanted and any(
                     code.rsplit('-',1)[0] in families for code in cited)):
@@ -132,7 +136,9 @@ def synthesize(question, answer, timeout=60, history=None, progress=None):
             if claim not in verified:
                 verified.append(claim)
         answer['claims']=verified
-        if not verified:
+        if rejected_relation:
+            answer['modelNotice']='部分判断的关系方向、对象或肯定否定未通过引文核对，已省略。请核对原文。'
+        elif not verified:
             answer['modelNotice']='模型没有返回可核对的引文。以下是本次检索命中的材料。'
         return 'model' if verified else 'no-verified-claims'
     except (ValueError,TypeError,KeyError,IndexError,AttributeError) as exc:

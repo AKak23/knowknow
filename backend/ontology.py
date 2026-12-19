@@ -4,6 +4,7 @@ import uuid
 import math
 from copy import deepcopy
 from . import policy_rules
+from .answer_sections import NEGATION
 from .store import SEED, document, published, publish, check_version
 
 RELATIONS = {
@@ -45,7 +46,7 @@ def facts(text):
             continue
         for clause in re.split('[，,]',line):
             match = re.match(f'^({NAME}?)(?:还|需要)?({REL})({NAME})$',clause.strip())
-            if match:
+            if match and not NEGATION.search(match[1].strip()):
                 yield tuple(v.strip(' 「」“”') for v in match.groups())
 
 
