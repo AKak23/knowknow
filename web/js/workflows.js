@@ -510,7 +510,7 @@ document.addEventListener('change', async (e) => {
       const n=t.review.choices.find(x=>x.node===el.value);
       Object.assign(t.review.payload,{node:n?.node,layer:n?.layer,old:n?.old||t.review.payload.old});
     }else if (el.name === 'fact'){
-      t.review.selected = $$('input[name=fact]:checked', article).map((x) => Number(x.value));
+      t.review.selected = $$('input[name=fact]:checked', article).map((x) => Number(x.value)).sort((a,b)=>a-b);
       const part=$('[data-act=publish-part]',article);
       if(part)part.hidden=!t.review.selected.length||t.review.selected.length===t.review.facts.length;
     }else if (el.name === 'build-doc'){

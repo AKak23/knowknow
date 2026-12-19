@@ -123,7 +123,7 @@ ACTIONS['open-review']=async b=>{
   function bind(id,action){
     const el=$(id);if(!el)return;
     el.onclick=()=>lockedButton(el,async()=>{
-      r.selected=$$('#dlg input[name=fact]:checked').map(x=>Number(x.value));
+      r.selected=$$('#dlg input[name=fact]:checked').map(x=>Number(x.value)).sort((a,b)=>a-b);
       const result=await api('review-decision',{...reviewRequest(r,action),deferRest:id==='#review-part',reason:$('#dlg [name=review-reason]')?.value});
       const t=CHATS.find(c=>c.id===d.chat)?.turns.find(x=>x.id===d.turn);
       if(t && !d.parent && (t.review?.payload?.proposal===d.proposal || !t.review)) await receiveJob(t,d);

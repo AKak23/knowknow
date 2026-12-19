@@ -38,9 +38,12 @@ function reviewFacts(r){
 function setReviewSelection(boxes,checked){
   const root=boxes[0].closest('.review-choices'), rows=$$('input[name=fact]',root);
   const updates=new Set(boxes);
-  const deps=el=>el.dataset.deps.split(' ').filter(Boolean).map(i=>rows[i]);
+  // Grouping reorders the DOM. Links always refer to original proposal indices.
+  const byIndex=new Map(rows.map(el=>[el.value,el]));
+  const related=(el,key)=>el.dataset[key].split(' ').filter(Boolean).map(i=>byIndex.get(i)).filter(Boolean);
+  const deps=el=>related(el,'deps');
   for(const box of updates){
-    for(const i of box.dataset.same.split(' '))updates.add(rows[i]);
+    for(const el of related(box,'same'))updates.add(el);
     if(checked)deps(box).forEach(el=>updates.add(el));
     else for(const el of rows)if(deps(el).includes(box))updates.add(el);
   }

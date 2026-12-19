@@ -231,6 +231,46 @@ let browser,page;
   assert.equal(await el('#dlg [name=fact]').count(),8);
   await close();
   console.log('Verified dependency selection, 48 candidates in 6 groups, partial release and 8 deferred items');
+  const mixed=await page.evaluate(async()=>{
+    const docs=[];
+    for(const line of ['星槐系统依赖飞云引擎。','杉海系统依赖赤星网关。','星槐系统依赖墨玉引擎。',
+                      '琼花系统依赖锦鲤网关。','月桂系统依赖紫金网关。','玉兰系统依赖玄武网关。']){
+      docs.push(await textDoc(line,'独立证据'+docs.length));
+    }
+    return api('material',{docs,preview:true,template:'blank',name:'交错分组验收',mode:'local'});
+  });
+  assert.equal(mixed.facts.length,6);
+  const openMixed=async()=>{
+    await action('jobs').click();await el('#dlg [data-act=pending-builds]').click();
+    await el('#dlg [data-act=open-review]').filter({hasText:'交错分组验收'}).click();
+    await el('#review-submit').waitFor();
+  };
+  await openMixed();
+  const mixedRows=el('#dlg [name=fact]');
+  assert.deepEqual(await mixedRows.evaluateAll(rows=>rows.map(r=>Number(r.value))),[0,2,1,3,4,5]);
+  const target=el('#dlg [name=fact][value="2"]');
+  await target.uncheck();
+  assert.equal(await el('#dlg [name=fact]:checked').count(),5);
+  assert.ok(await el('#dlg [name=fact][value="1"]').isChecked());
+  await target.check();
+  assert.equal(await el('#dlg [name=fact]:checked').count(),6);
+  await el('#dlg [data-act=review-group]').click();
+  assert.deepEqual(await el('#dlg [name=fact]:checked').evaluateAll(rows=>rows.map(r=>Number(r.value))),[1,3,4,5]);
+  await el('#dlg [name=fact][value="0"]').check();
+  const request=page.waitForRequest(r=>r.url().endsWith('/api/review-decision'));
+  await el('#review-part').click();
+  assert.deepEqual((await request).postDataJSON().selected,[0,1,3,4,5]);
+  await el('#dlg').waitFor({state:'hidden'});
+  const savedMixed=await catalog();
+  const published=savedMixed.graphs[savedMixed.ontologies.find(o=>o.name==='交错分组验收').id];
+  assert.equal(published.edges.length,5);
+  assert.ok(published.instances.some(n=>n.name==='赤星网关'));
+  assert.ok(!published.instances.some(n=>n.name==='墨玉引擎'));
+  await openMixed();
+  assert.equal(await mixedRows.count(),1);
+  assert.match(await el('#dlg').innerText(),/墨玉引擎/);
+  await close();
+  console.log('Verified interleaved groups, original indices, five published edges and one deferred edge');
   // Hold two loopback job status replies, then finish one and fail the other.
   // A real local review supplies the first result. No model runs here.
   let release;
