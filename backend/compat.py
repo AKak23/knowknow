@@ -1,11 +1,28 @@
 """Read previous installations without writing any legacy identifiers."""
 import hashlib
+import json
+import re
 import os
 from . import store
 
 
+def previous_name():
+    path = store.ROOT / 'config/compat.local.json'
+    if not path.is_file():
+        return ''
+    name = json.loads(path.read_text(encoding='utf-8')).get('previous_name', '')
+    if not re.fullmatch('[a-z][a-z0-9]*', name) or name == 'knowknow':
+        return ''
+    return name
+
+
+PREVIOUS_NAME = previous_name()
+
+
 def setting(name, default):
-    return os.environ.get('KNOWKNOW_' + name, os.environ.get('LEGACY_' + name, default))
+    if PREVIOUS_NAME:
+        default = os.environ.get(PREVIOUS_NAME.upper() + '_' + name, default)
+    return os.environ.get('KNOWKNOW_' + name, default)
 
 
 def engine_path():
@@ -14,7 +31,9 @@ def engine_path():
         return store.ROOT / configured
     suffix = 'ontology_ai/app/unstructured/backend'
     preferred = store.ROOT.parent / 'knowknow-local-dev' / suffix
-    previous = store.ROOT.parent / 'legacy-local-dev' / suffix
+    if not PREVIOUS_NAME:
+        return preferred
+    previous = store.ROOT.parent / (PREVIOUS_NAME + '-local-dev') / suffix
     return previous if not preferred.exists() and previous.is_dir() else preferred
 
 
@@ -28,6 +47,6 @@ def workspace_tokens(path):
 
     previous = None
     root = store.ROOT.resolve()
-    if root.name == 'knowknow-workbench' and path.is_relative_to(root):
-        previous = token(root.with_name('legacy-workbench') / path.relative_to(root))
+    if PREVIOUS_NAME and root.name == 'knowknow-workbench' and path.is_relative_to(root):
+        previous = token(root.with_name(PREVIOUS_NAME + '-workbench') / path.relative_to(root))
     return token(path), previous

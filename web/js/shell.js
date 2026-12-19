@@ -6,7 +6,7 @@ const STATE = {
   tab: 'paths', sel: null, selPath: null, selChunk: null,
   active: null,
   mode: 'persp', layers: { schema: true, inst: true, map: 'focus', ctx: true, pins: true, ra: true }, layersOpen: innerWidth >= 1680,
-  reduce: (localStorage.getItem('knowknow1205.reduce') ?? localStorage.getItem('legacy1205.reduce')) === '1',
+  reduce: localStorage.getItem('knowknow1205.reduce') === '1',
   version: 3, committed: new Set(), trial: false,
   attach: null, task: null,
   ontSel: 'o1', ontTab: 'concepts', conceptSel: null,

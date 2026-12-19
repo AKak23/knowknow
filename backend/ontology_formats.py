@@ -1,5 +1,6 @@
 """Adapters from external ontology files to the workbench graph interchange shape."""
 import json
+from . import compat
 from collections import defaultdict
 from urllib.parse import unquote, urljoin
 import xml.etree.ElementTree as ET
@@ -47,7 +48,10 @@ def read(text):
     if 'instances' in data and 'concepts' not in data and 'graph' not in data:
         raise ValueError('缺少对象定义，请同时选入配套的 ontology.json 和 instances.json')
     if 'graph' in data or 'concepts' in data:
-        if data.get('format') not in (None, 'knowknow-ontology/1', 'legacy-ontology/1'):
+        formats = [None, 'knowknow-ontology/1']
+        if compat.PREVIOUS_NAME:
+            formats.append(compat.PREVIOUS_NAME + '-ontology/1')
+        if data.get('format') not in formats:
             raise ValueError('不支持该本体包格式或版本')
         return data, 'KnowKnow JSON', []
     raise ValueError('未识别本体结构。JSON 应包含 graph、concepts 或 objects，可下载示例核对。')

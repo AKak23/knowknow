@@ -115,7 +115,10 @@ async function refresh(initial = false, deletedProject = null) {
   appliedSequence=seq;
   experienceMode=!!data.experience;
   workspaceKey=data.workspace?'knowknow-draft/'+data.workspace+'/':'';
-  previousWorkspaceKey='legacy-draft/'+(data.previousWorkspace||data.workspace)+'/';
+  previousWorkspaceKey = data.previousName ? data.previousName + '-draft/' + (data.previousWorkspace || data.workspace) + '/' : '';
+  if (initial && data.previousName && localStorage.getItem('knowknow1205.reduce') === null) {
+    STATE.reduce = localStorage.getItem(data.previousName + '1205.reduce') === '1';
+  }
   serviceBuild = data.serviceBuild;
   modelBuild = data.modelBuild;
   demoBuildEnabled = !!data.demoFallback;

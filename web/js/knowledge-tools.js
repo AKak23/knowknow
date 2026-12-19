@@ -41,7 +41,7 @@ async function restoreModels(){
     const key=workspaceKey+o.id;
     try{
       const previous=previousWorkspaceKey+o.id;
-      if(sessionStorage.getItem(previous)!==null){
+      if(previousWorkspaceKey && previous !== key && sessionStorage.getItem(previous)!==null){
         if(sessionStorage.getItem(key)===null)sessionStorage.setItem(key,sessionStorage.getItem(previous));
         sessionStorage.removeItem(previous);
       }

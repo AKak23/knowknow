@@ -42,6 +42,7 @@ class Baseline(unittest.TestCase):
             with self.assertRaises(ValueError):
                 store.init(path, seed=False, profile='work')
 
+    @patch.object(compat, "PREVIOUS_NAME", "legacy")
     def test_workspace_draft_key_follows_renamed_checkout(self):
         with TemporaryDirectory() as tmp:
             folder = Path(tmp)/'legacy-workbench'
@@ -58,6 +59,7 @@ class Baseline(unittest.TestCase):
                 external.touch()
                 self.assertIsNone(compat.workspace_tokens(external)[1])
 
+    @patch.object(compat, "PREVIOUS_NAME", "legacy")
     def test_legacy_ontology(self):
         from backend import ontology_formats
         for fmt in ('legacy-ontology/1', 'knowknow-ontology/1'):
@@ -65,6 +67,7 @@ class Baseline(unittest.TestCase):
             self.assertEqual(label, 'KnowKnow JSON')
             self.assertEqual(data['graph'], {})
 
+    @patch.object(compat, "PREVIOUS_NAME", "legacy")
     def test_explicit_empty_config_wins(self):
         with patch.dict(os.environ, {'LEGACY_ONTOLOGY_URL': 'legacy'}, clear=True):
             self.assertEqual(compat.setting('ONTOLOGY_URL', ''), 'legacy')

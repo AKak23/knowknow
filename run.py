@@ -130,6 +130,7 @@ class Handler(BaseHTTPRequestHandler):
                     result={'status':'ok','app':'knowknow-workbench','database':str(self.server.db.resolve())}
                 elif not post and path=='/api/catalog':
                     result=store.catalog(db)
+                    result['previousName'] = compat.PREVIOUS_NAME
                     result['workspace'],result['previousWorkspace']=compat.workspace_tokens(self.server.db)
                     result['experience']=getattr(self.server,'experience',False)
                     result['chatDrafts']=[dict(id=r['id'],owner=r['owner'],chat=r['chat'],base=r['base'],active=bool(r['active']),graph=json.loads(r['graph'])) for r in db.execute('SELECT * FROM chat_edits')]
