@@ -41,7 +41,7 @@ def seed_graph(owner):
     return graph
 
 
-def init(path):
+def init(path, *, seed=True, profile=None):
     path.parent.mkdir(parents=True, exist_ok=True)
     # Queries hold a consistent snapshot during retrieval. Allow chat saves and
     # background publication to commit while another request reads it.
@@ -52,6 +52,8 @@ def init(path):
         db.close()
     with connection(path, True) as db:
         for ddl in [
+            'CREATE TABLE IF NOT EXISTS wiki_topics(owner TEXT,v INTEGER,data TEXT NOT NULL,PRIMARY KEY(owner,v))',
+            'CREATE TABLE IF NOT EXISTS wiki_edits(project TEXT,slug TEXT,rev INTEGER,data TEXT NOT NULL,PRIMARY KEY(project,slug,rev))',
             'CREATE TABLE IF NOT EXISTS chat_edits(id TEXT PRIMARY KEY,chat TEXT NOT NULL,owner TEXT NOT NULL,base INTEGER NOT NULL,graph TEXT NOT NULL,active INTEGER NOT NULL)',
             'CREATE UNIQUE INDEX IF NOT EXISTS chat_edit_head ON chat_edits(chat,owner) WHERE active=1',
             'CREATE TABLE IF NOT EXISTS material_proposals(id TEXT PRIMARY KEY,binding TEXT NOT NULL,facts TEXT NOT NULL)',
@@ -66,6 +68,23 @@ def init(path):
             'CREATE TABLE IF NOT EXISTS records(kind TEXT,id TEXT,rev INTEGER NOT NULL,data TEXT NOT NULL,PRIMARY KEY(kind,id))',
         ]:
             db.execute(ddl)
+        from . import review_store
+        review_store.init(db)
+        if profile:
+            db.execute('CREATE TABLE IF NOT EXISTS workspace_profile (id INTEGER PRIMARY KEY CHECK(id=1), name TEXT NOT NULL)')
+            existing = db.execute('SELECT name FROM workspace_profile WHERE id=1').fetchone()
+            if existing and existing[0] != profile:
+                raise ValueError('该目录已用于其他运行模式，请指定独立的 --data-dir')
+            if not existing:
+                if db.execute("SELECT 1 FROM records WHERE kind='experience' LIMIT 1").fetchone():
+                    raise ValueError('体验库只能通过 --experience 打开')
+                if profile != 'work' and db.execute('SELECT 1 FROM docs UNION ALL SELECT 1 FROM records UNION ALL SELECT 1 FROM versions LIMIT 1').fetchone():
+                    from . import demo_support
+                    if profile != 'demo' or not any(demo_support.reviewed(db, r[0]) for r in demo_support.snapshot()[0]):
+                        raise ValueError('不能向现有工作库注入示例，请另选空目录')
+                db.execute('INSERT INTO workspace_profile VALUES(1,?)', (profile,))
+        if not seed:
+            return
         if db.execute('SELECT 1 FROM versions LIMIT 1').fetchone() or db.execute("SELECT 1 FROM records WHERE kind='deleted-ontology' LIMIT 1").fetchone():
             return
         for d in SEED['docs']:
@@ -107,6 +126,8 @@ def publish(db, info, graph, title, diff, version=None, operation=None):
     if operation:
         entry['operation']=operation
     db.execute('INSERT INTO versions VALUES(?,?,?,?,?)', (info['id'], v, dumps(info), dumps(graph), dumps(entry)))
+    from . import encyclopedia
+    encyclopedia.prepare(db, info['id'], v, graph)
     return info
 
 
@@ -144,6 +165,9 @@ def record(db, kind, key, revision, data):
     current = row[0] if row else 0
     if current != revision:
         raise Conflict('该记录已在其他窗口更新，请刷新后重试')
+    if kind=='membership':
+        from .file_operations import prune_receipts
+        prune_receipts(db, key, data)
     db.execute('INSERT OR REPLACE INTO records VALUES(?,?,?,?)', (kind,key,current+1,dumps(data)))
     return current+1
 
@@ -188,5 +212,5 @@ def catalog(db):
                  entities=len({n for c in d['chunks'] for n in c['ents']}))
         result['docs'].append(d)
     result['records'] = [dict(kind=r['kind'],id=r['id'],rev=r['rev'],data=json.loads(r['data']))
-                         for r in db.execute('SELECT * FROM records')]
+                         for r in db.execute("SELECT * FROM records WHERE kind!='file-receipt'")]
     return result

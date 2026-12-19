@@ -32,9 +32,16 @@ async function applyChatChange(t,mode){
   if(r?.choices?.length&&!r.payload.node)throw Error('请先选择要修改的节点');
   const payload=r?{...r.payload,selected:r.selected,api:r.api,previous:r.previous||null}:
       {owner:saved.owner,version:saved.base,previous:saved.id};
+  const target = payload.node || (c===curChat() && STATE.scope===payload.owner ? graphSubject()?.node?.id : null);
   await storeChat(c);
-  const result=await api('chat-update',{...payload,chat:c.id,mode,requestId:t.id+'_'+mode});
+  const result=r?.api==='review-decision'
+    ? await api('review-decision',{...reviewRequest(r,mode),chat:c.id})
+    : await api('chat-update',{...payload,chat:c.id,mode,requestId:t.id+'_'+mode});
   if(mode==='local'){
+    if(r?.api==='review-decision' && c.turns.at(-1)===t){
+      c.scope=payload.owner;c.autoScope=false;c.references=[];
+      if(c===curChat())STATE.scope=c.scope;
+    }
     t.localId=result.id;t.done={title:'更新已仅在本次对话使用，可继续提问或保存为新版本。'};
   }else if(mode==='discard'){
     t.done={title:'已结束试用，后续提问使用已发布版本。'};
@@ -43,5 +50,8 @@ async function applyChatChange(t,mode){
   }
   delete t.review;await storeChat(c);await refresh();
   for(const turn of c.turns)if(bodyOf(turn)&&(turn.localId||turn===t))renderTurn(turn);
-  if(c===curChat()){syncCanvas(c);refreshScopeLabels();renderTop();}
+  if (c===curChat()) {
+    syncCanvas(c); refreshScopeLabels(); renderTop();
+    if (STATE.view==='chat' && STATE.panel && STATE.scope===payload.owner && target && N[target]) locateNode(target);
+  }
 }

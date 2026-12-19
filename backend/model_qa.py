@@ -25,6 +25,10 @@ def prompt_rows(results):
 
 
 def synthesize(question, answer, timeout=60, history=None, progress=None):
+    if answer.get('policyDecision'):
+        # The decision and exact quotations are already checked against the
+        # selected snapshot. Generation cannot override them or fill a gap.
+        return 'reviewed-policy'
     try:
         config=settings()
     except ValueError:

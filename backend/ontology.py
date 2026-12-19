@@ -1,9 +1,9 @@
 """Translate material into reviewable facts, preserving the chunk behind every addition."""
 import re
-import json
 import uuid
 import math
 from copy import deepcopy
+from . import policy_rules
 from .store import SEED, document, published, publish, check_version
 
 RELATIONS = {
@@ -67,6 +67,7 @@ def candidates(docs):
 
 
 def add_facts(g, rows):
+    policy_rules.attach(g, rows)
     nodes = {}
     for n in g['instances']:
         nodes.setdefault(n['name'],[]).append(n)
@@ -99,6 +100,8 @@ def add_facts(g, rows):
             n['chunks'].append(chunk)
         return n
     for row in rows:
+        if 'policy' in row:
+            continue
         label = row.get('label')
         left,right = RELATIONS.get(label,('data','data'))
         a = node(row['a'],left,row.get('aType'),row['chunk'])
@@ -120,27 +123,44 @@ def add_facts(g, rows):
             refs.append(row['chunk'])
 
 
-def material_change(db, body, *, base=None, writer=publish):
-    keys = list(dict.fromkeys(body['docs']))
-    if not keys:
-        raise ValueError('请至少选择一份材料')
-    docs = [document(db,k) for k in keys]
-    if body.get('proposal'):
-        from .model_changes import binding
-        from . import store
-        proposal=db.execute('SELECT binding,facts FROM material_proposals WHERE id=?',(body['proposal'],)).fetchone()
-        if not proposal or json.loads(proposal['binding'])!=binding(body):
-            raise store.Conflict('提案与当前材料或版本不一致，请重新核对')
-        rows=json.loads(proposal['facts'])
-    else:
-        rows = candidates(docs)
-    if body.get('preview'):
-        return dict(facts=rows)
-    if 'selected' in body:
-        if not isinstance(body['selected'],list) or any(type(i) is not int or not 0<=i<len(rows) for i in body['selected']):
-            raise ValueError('所选候选项无效，请重新核对')
-        selected = set(body['selected'])
-        rows = [r for i,r in enumerate(rows) if i in selected]
+def already_applied(db, graph, docs, facts, scope):
+    """Recognize exact copies only. A new edition or different scope still needs review."""
+
+    by_name = {}
+    for key in graph['docs']:
+        original = document(db, key)
+        if 'evidence' in graph and set(graph['evidence'].get(key, [])) != {c['id'] for c in original['chunks']}:
+            continue
+        by_name.setdefault(original['name'], []).append(original)
+    remap = {}
+    for doc in docs:
+        key = doc['id']
+        for prior in by_name.get(doc['name'], []):
+            old = prior['id']
+            if scope['sources'][key]['projects'] != scope['sources'][old]['projects']:
+                continue
+            if old != key:
+                same = db.execute("""SELECT a.original=b.original FROM docs a,docs b
+                                   WHERE a.id=? AND b.id=?""", (old,key)).fetchone()
+                if not same or not same[0]:
+                    continue
+                def content(d):
+                    return [{k:v for k,v in c.items() if k not in ('id','ents')} for c in d['chunks']]
+                if content(doc) != content(prior):
+                    continue
+            remap.update((a['id'], b['id']) for a,b in zip(doc['chunks'], prior['chunks']))
+            break
+        else:
+            return False
+    projected = deepcopy(graph)
+    add_facts(projected, [dict(f, chunk=remap[f['chunk']]) for f in facts])
+    return projected == graph
+
+
+def compile_material(db, body, facts, selected, *, base=None, restricted=False, extend_schema=None):
+    """Project immutable review inputs into a graph. No database writes."""
+    from . import evidence
+    docs = [document(db,k) for k in body['docs']]
     owner = body.get('owner')
     if owner:
         info,g = base or published(db, owner)
@@ -151,29 +171,34 @@ def material_change(db, body, *, base=None, writer=publish):
             raise ValueError('请输入 1–80 字的本体名称')
         tpl=body.get('template','telco')
         labels={'blank':'空白本体','telco':'运营商业务流程模板','tariff':'产品资费模板'}
-        info = dict(id=ident('o'),name=name,version=0,owner='本地用户',template=labels[tpl],desc=body.get('note',''))
+        info = dict(id=body['target'],name=name,version=0,owner='本地用户',template=labels[tpl],desc=body.get('note',''))
         cs = SEED['concepts'] if tpl=='telco' else []
         if tpl=='tariff':
             cs=[dict(TYPES[t],name=n) for t,n in [('scenario','套餐产品'),('data','资费项'),('rule','适用条件'),('action','优惠规则')]]
         g = dict(concepts=deepcopy(cs),schema=deepcopy(SEED['schema']) if tpl=='telco' else [],instances=[],edges=[],docs=[],pnodes=[],pedges=[])
     old=(len(g['instances']),len(g['edges']))
-    if body.get('serviceJob'):
-        from .ontology_service import apply_result
-        apply_result(db,body['serviceJob'],keys,g)
-    add_facts(g,rows)
-    linked=[k for k in keys if k not in g['docs']]
-    if owner and not linked and not rows:
-        raise ValueError('材料已关联，没有可提交的变更')
-    g['docs'].extend(linked)
+    if extend_schema:
+        extend_schema(g)
+    previous = set(g['docs'])
+    rows = evidence.include(db, g, docs, facts, selected, restricted=restricted)
+    add_facts(g, rows)
+    policy_rules.validate(g)
+    linked = set(g['docs']) - previous
     diff=[['+','来源',d['name']] for d in docs if d['id'] in linked]
+    for row in rows:
+        if 'policy' in row:
+            diff.append(['+', '适用条款', policy_rules.describe(row['policy'])])
     diff.extend([['+','实例',str(len(g['instances'])-old[0])],['+','关系',str(len(g['edges'])-old[1])]])
-    return writer(db,info,g,'材料更新' if owner else '从材料构建',diff)
+    return info, g, '材料更新' if owner else '从材料构建', diff
 
 
 def edit(db, body, *, base=None, writer=publish):
     info,g=base or published(db,body['owner'])
     check_version(info,body['version'])
     kind=body['operation']
+    if kind=='model':
+        from . import model_editor
+        return model_editor.apply(db,info,g,body,writer)
     if kind=='rollback':
         previous,g=published(db,info['id'],body['target'])
         title=f"回退至 v{previous['version']}"

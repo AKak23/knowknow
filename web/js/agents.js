@@ -39,8 +39,8 @@ function updateMention() {
   if (!m) return closeMention();
   const k = m.query.toLowerCase();
   const agents = AGENTS.filter(a => a.enabled !== false && (!k || a.name.toLowerCase().includes(k) || a.short.includes(k) || (a.id + '').includes(k)));
-  const onts = STATE.scope ? ONTS.filter(o => o.status === 'ready' && DATASETS[o.id] && !chatScopes().includes(o.id) && o.name.toLowerCase().includes(k))
-    .map(o => ({ ...o, ontology: true, glyph: 'layers', color: '#6850B6', desc: 'v' + (o.id === 'o1' ? STATE.version : o.version) + ' · 加入本次对话的参考本体' })) : [];
+  const onts = STATE.scope ? ONTS.filter(o => o.status === 'ready' && DATASETS[o.id] && (smartScope() || !chatScopes().includes(o.id)) && o.name.toLowerCase().includes(k))
+    .map(o => ({ ...o, ontology: true, glyph: 'layers', color: '#6850B6', desc: 'v' + (o.id === 'o1' ? STATE.version : o.version) + (smartScope() ? ' · 设为本次提问的本体' : ' · 加入本次对话的参考本体') })) : [];
   const items = [...onts, ...agents];
   if (!items.length) return closeMention();
   const prevIdx = STATE.mention ? Math.min(STATE.mention.idx, items.length - 1) : 0;
@@ -72,8 +72,10 @@ function pickMention(id) {
   autosize(); q.focus();
 }
 function addReference(id) {
+  if (smartScope()) return setScope(id);
   const c = curChat(); if (!c || chatScopes().includes(id)) return;
-  c.references = [...(c.references || []), id]; storeChat(c).catch(showError);
+  c.autoScope = false;
+  c.references = [...(c.references || []), id]; syncCanvas(c); storeChat(c).catch(showError);
   if (!c.turns.length) renderHome();
   refreshScopeLabels(); renderTop();
 }
@@ -108,6 +110,7 @@ function renderAgentsPage() {
   const flow = AGENT_FLOW[a.base || a.id] || [];
   $('#pageView').innerHTML = `<div class="apage">
     <aside class="alist" aria-label="Agent 列表">
+      <label class="search">${I("search","s")}<input id="agent-search" placeholder="搜索名称或调用名"></label>
       <p class="alist-h">内置</p>
       ${AGENTS.filter(x => x.builtin).map(agentRow(a)).join('')}
       <p class="alist-h">自定义</p>
@@ -120,6 +123,7 @@ function renderAgentsPage() {
         <button class="srow ahsw" data-act="agent-toggle" data-id="${a.id}" role="switch" aria-checked="${a.enabled !== false}" ${a.default ? 'disabled title="默认问答 Agent 不能停用"' : ''}><span>${a.enabled !== false ? '已启用' : '已停用'}</span><span class="sw${a.enabled !== false ? ' on' : ''}" aria-hidden="true"></span></button>
         <button class="tbtn primary" data-act="agent-try" data-id="${a.id}" ${a.enabled === false ? 'disabled' : ''}>${I('at', 's')}在对话中调用</button></div>
       <p class="odesc">${esc(a.desc)}</p>
+      ${agentMethods(a)}
       <div class="aflow" aria-label="工作流程">${flow.map((s, i) => `<span class="afs" style="--i:${i}"><i class="mono">${String(i + 1).padStart(2, '0')}</i>${esc(s)}</span>`).join(`<span class="afa" aria-hidden="true">${I('right', 's')}</span>`)}</div>
       <div class="agrid">
         <section><h4>能力</h4><ul class="aab">${a.abilities.map(x => `<li>${I('check', 's')}${esc(x)}</li>`).join('')}</ul></section>
@@ -130,6 +134,9 @@ function renderAgentsPage() {
       <section class="aruns"><h4>最近运行 <span class="mono muted">${runs.length}</span></h4>${runs.length ? runs.map(r => `<button class="runrow" ${r.chat ? `data-act="chat" data-id="${r.chat}"` : 'disabled'}><span class="mono muted">${esc(r.when)}</span><b class="ell">${esc(r.title)}</b><span class="chip sm">${esc(r.result)}</span>${r.chat ? I('right', 's') : ''}</button>`).join('') : '<p class="muted sm">还没有运行记录。在对话中输入 @ 调用它。</p>'}</section>
     </section>
   </div>`;
+  $('#agent-search').oninput=e=>$$('.agrow[data-id]').forEach(el=>{
+    const row=AGENT(el.dataset.id);el.hidden=!(row.name+' '+row.short).toLowerCase().includes(e.target.value.trim().toLowerCase());
+  });
 }
 const agentRow = sel => x => `<button class="agrow${x.id === sel.id ? ' on' : ''}" data-act="agent-sel" data-id="${x.id}">${agentAv(x)}<span class="at"><b>${esc(x.name)}</b><small>${esc(x.abilities.slice(0, 2).join(' · '))}</small></span><i class="adot${x.enabled !== false ? ' on' : ''}" aria-label="${x.enabled !== false ? '已启用' : '已停用'}"></i></button>`;
 function agentDialog() {
@@ -143,20 +150,6 @@ function agentDialog() {
     <div class="pacts"><button class="tbtn primary" data-act="agent-create">${I('check', 's')}创建</button><button class="tbtn ghost" data-act="dclose">取消</button></div>`);
   setTimeout(() => $('#ag-name')?.focus(), 30);
 }
-function createAgent() {
-  const base = AGENT($('[data-act="ag-base"][aria-checked="true"]').dataset.id);
-  const name = ($('#ag-name').value || '').trim() || `我的${base.short} Agent`;
-  const short = ($('#ag-short').value || '').trim() || name.replace(/\s*Agent$/i, '').slice(0, 6);
-  const a = { id: 'x' + Date.now().toString(36), name, short, glyph: base.glyph, color: AGENT_PALETTE[AGENTS.filter(x => !x.builtin).length % AGENT_PALETTE.length], builtin: false, enabled: true, base: base.id,
-    desc: ($('#ag-desc').value || '').trim() || `基于${base.name}，按团队约定的口径工作。`, abilities: base.abilities.slice(), tools: base.tools.slice(), triggers: ['仅在 @ 调用时运行'],
-    perm: $('[data-act="ag-perm"][aria-checked="true"]').dataset.v, runs: 0 };
-  AGENTS.push(a);
-  persistAgent(a).catch(showError);
-  $('#dlg').close();
-  STATE.agentSel = a.id; renderAgentsPage();
-  toast(`${I('check', 's')} 已创建 ${esc(a.name)}，在对话中输入 @${esc(a.short)} 调用`);
-}
-
 /* ---------- 本体更新 Agent: edits & guidance ---------- */
 function prefill(b) {
   if (STATE.view !== 'chat') setView('chat');
@@ -187,18 +180,23 @@ function guessName(text) {
   return (topic && topic !== '本体' ? topic.slice(0, 16) : '新业务') + '本体';
 }
 function setScope(id) {
-  const c = curChat(); if (c) { c.scope = id; c.references = (c.references || []).filter(ref => ref !== id); }
-  STATE.scope = id; storeChat(c).catch(showError); refreshScopeLabels(); renderTop();
+  const c = curChat();
+  if (!c || !DATASETS[id]) return;
+  if (!STATE.scope && STATE.agent === 'build') setAgent(null);
+  c.scope = STATE.scope = id;
+  c.autoScope = false;
+  c.references = (c.references || []).filter(ref => ref !== id);
+  syncCanvas(c);
+  storeChat(c).catch(showError);
+  refreshScopeLabels(); renderTop(); renderAttach();
   if (!STATE.turns.length) renderHome();
-  const dataset=chatDataset(c,id);
-  if (!graph) { useDS(dataset); return; }
-  if (CUR_DS !== dataset) { STATE.active = null; STATE.sel = null; switchDS(dataset); renderLayers(); renderInspector(); if (STATE.panel) scene({ all: 'base', camera: 'fit' }); }
 }
 function showDS(id) {
+  if (!DATASETS[id]) return;
   if (STATE.view !== 'chat') setView('chat');
-  if (!graph) useDS(id);
-  ensurePanel();
-  if (CUR_DS !== id) { STATE.active = null; switchDS(id); renderLayers(); }
+  if (CUR_DS !== id) { dismissGraphSearch(); switchDS(id); }
+  if (!STATE.panel) openPanel();
+  else { renderLayers(); renderInspector(); }
 }
 function radio(b) { $$(`[data-act="${b.dataset.act}"]`, b.parentElement).forEach(x => x.setAttribute('aria-checked', x === b)); }
 function prefillUpdate(text, sel) {

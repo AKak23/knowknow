@@ -1,8 +1,9 @@
 from pathlib import Path
 import tempfile
 import unittest
+from backend import build_reviews
 
-from backend import chat_updates, demo_support, documents, library_management, ontology, source_removal, store
+from backend import chat_updates, demo_support, documents, library_management, ontology, retrieval, source_removal, store
 
 
 class ChatUpdatesTest(unittest.TestCase):
@@ -41,6 +42,53 @@ class ChatUpdatesTest(unittest.TestCase):
             with self.assertRaises(store.Conflict):
                 store.record(db, 'chat', 'editing', 0, {})
 
+    def test_one_operator_trial_publish_reopen_and_rollback(self):
+        """One person can be editing in one chat and querying in another."""
+        question = dict(question='工单派发依赖什么系统？', scopes=['o1'])
+        old, new = '装维调度系统', '装维调度平台'
+
+        def check_answer(db, chat, version, system):
+            snapshots = chat_updates.snapshots(db, chat, question['scopes'])
+            answer = retrieval.query(db, question, snapshots)
+            self.assertEqual(answer['versions'], {'o1': version})
+            self.assertEqual(answer['results'][0]['labels'], ['工单派发', system])
+            self.assertIn(system, answer['summary'])
+            # Renaming a graph node must not rewrite the underlying document.
+            self.assertIn(old, answer['results'][0]['excerpt'])
+
+        with store.connection(self.path, True) as db:
+            for chat in ('editing', 'reading'):
+                store.record(db, 'chat', chat, 0, {})
+            base = store.published(db, 'o1')[0]['version']
+            request = dict(owner='o1', chat='editing', version=base)
+            trial = chat_updates.change(db, dict(request, mode='local', api='version',
+                                               operation='rename', old=old, name=new))
+
+        store.init(self.path)
+        publish = dict(request, previous=trial['id'], mode='publish-draft')
+        with store.connection(self.path) as reader:
+            check_answer(reader, 'editing', base, new)
+            check_answer(reader, 'reading', base, old)
+            with store.connection(self.path, True) as writer:
+                chat_updates.change(writer, publish)
+            # A read already in progress stays on its original snapshot.
+            check_answer(reader, 'reading', base, old)
+
+        store.init(self.path)
+        with store.connection(self.path, True) as db:
+            self.assertIsNone(chat_updates.active(db, 'editing', 'o1'))
+            for chat in ('editing', 'reading'):
+                check_answer(db, chat, base + 1, new)
+            with self.assertRaises(store.Conflict):
+                chat_updates.change(db, publish)
+            ontology.edit(db, dict(owner='o1', version=base + 1, operation='rollback', target=base))
+
+        store.init(self.path)
+        with store.connection(self.path) as db:
+            check_answer(db, 'reading', base + 2, old)
+            history = store.published(db, 'o1', base + 1)[1]
+            self.assertIn(new, [n['name'] for n in history['instances']])
+
     def test_deletion_preserves_independent_support_in_every_current_graph(self):
         with store.connection(self.path, True) as db:
             docs = []
@@ -50,8 +98,11 @@ class ChatUpdatesTest(unittest.TestCase):
                 docs.append(doc)
             deleted, kept = docs
             key = deleted['id']
-            owners = [ontology.material_change(db, dict(name=n, template='blank', docs=[d['id'] for d in docs]))['id']
-                      for n in ('受理', '验收')]
+        reviews = [build_reviews.material_preview(self.path, dict(name=n, template='blank', docs=[d['id'] for d in docs]))
+                   for n in ('受理', '验收')]
+        with store.connection(self.path, True) as db:
+            owners = [build_reviews.decide(db, dict(proposal=r['proposal'], revision=1, action='publish',
+                                                     selected=list(range(len(r['facts'])))))['id'] for r in reviews]
             stale = source_removal.impact(db, key)
             store.record(db, 'membership', key, 0, ['p1'])
             with self.assertRaises(store.Conflict):

@@ -28,7 +28,27 @@ const GEOM = { persp: { W: 740, D: 270, S: 196, gap: 112 }, flat: { W: 820, D: 3
 let GEO = { ...GEOM.persp };
 function geometryFor(mode, dataset = DATASETS[CUR_DS]) {
   const base = GEOM[mode];
-  if (!dataset?.nativeLayout && !dataset?.concepts.some(c => c.id.startsWith('k_'))) return {...base};
+  if (!dataset) return {...base};
+  // Dense instance layers use dots, so only the concept labels need full card spacing.
+  if (dataset.instances.length > 35 || dataset.concepts.length > 10) {
+    const rows = new Map();
+    for (const concept of dataset.concepts) {
+      const key = (concept.owner || '') + ':' + concept.v;
+      const row = rows.get(key) || [];
+      row.push(concept); rows.set(key,row);
+    }
+    let width = base.W;
+    for (const row of rows.values()) {
+      row.sort((a,b) => a.u-b.u);
+      const sizes = row.map(n => nodeSize({...n,kind:'concept'}).w);
+      for (let i = 1; i < row.length; i++) {
+        const gap = (row[i].u - row[i-1].u) * .91;
+        if (gap > 0) width = Math.max(width, ((sizes[i]+sizes[i-1])/2 + 18) / gap);
+      }
+    }
+    return {...base, W:Math.min(width, base.W*3), D:Math.max(base.D, Math.ceil(Math.sqrt(dataset.instances.length / 1.8))*48)};
+  }
+  if (!dataset.nativeLayout && !dataset.concepts.some(c => c.id.startsWith('k_'))) return {...base};
   const count = Math.max(dataset.instances.length, dataset.concepts.length);
   const columns = Math.max(3, Math.ceil(Math.sqrt(count * 1.8)));
   return {...base, W: Math.max(base.W, columns * 190), D: Math.max(base.D, Math.ceil(count / columns) * 75)};
@@ -120,6 +140,11 @@ function nodeLook(m, look) {
 }
 function edgeLook(m, look) {
   const base = { line: { stroke: '#95A9BD', lineWidth: 1, opacity: 1, lineDash: m.quiet ? [2, 3] : null }, lbl: { fill: '#455C71', opacity: 1 }, bg: { opacity: .94 } };
+  if (m.onDemand && look !== 'lit') {
+    base.line.opacity = look === 'dim' ? .12 : .55;
+    base.lbl.opacity = base.bg.opacity = 0;
+    return base;
+  }
   if (m.map) {
     const off = { line: { stroke: '#8A96A6', lineWidth: 1, opacity: 0, lineDash: [2, 4] } };
     if (look === 'mapon') off.line.opacity = .22;
@@ -217,8 +242,8 @@ function registerShapes() {
       if (cfg.map) line.set('capture', false);
       if (cfg.label && !cfg.map) {
         const fs = cfg.quiet ? 9.5 : 10.5, w = textW(cfg.label, fs, 400) + 8;
-        group.addShape('rect', { attrs: { x: mid.x - w / 2, y: mid.y - 8, width: w, height: 16, radius: 3, fill: '#FFFFFF' }, name: 'bg', capture: !!cfg.editable });
-        group.addShape('text', { attrs: { x: mid.x, y: mid.y + .5, text: cfg.label, fontSize: fs, fontFamily: FONT, fill: '#455C71', textAlign: 'center', textBaseline: 'middle' }, name: 'lbl', capture: !!cfg.editable });
+        group.addShape('rect', { attrs: { x: mid.x - w / 2, y: mid.y - 8, width: w, height: 16, radius: 3, fill: '#FFFFFF' }, name: 'bg', capture: !!cfg.editable && !cfg.onDemand });
+        group.addShape('text', { attrs: { x: mid.x, y: mid.y + .5, text: cfg.label, fontSize: fs, fontFamily: FONT, fill: '#455C71', textAlign: 'center', textBaseline: 'middle' }, name: 'lbl', capture: !!cfg.editable && !cfg.onDemand });
       }
       applyAttrs(group, edgeLook(cfg, cfg.look || (cfg.map ? 'off' : 'base')), 0);
       return line;
@@ -257,13 +282,13 @@ function graphData() {
 }
 
 /* ---------- planes ---------- */
-function drawPlanes(g = GEO) {
-  if (!planeLayer) return;
-  planeLayer.clear();
+function drawPlanes(g = GEO, target = planeLayer, canvas = graph, editor = false) {
+  if (!target) return;
+  target.clear();
   for (const owner of ownersOnCanvas()) for (const layer of ['schema', 'inst']) {
-    if (!planeVisible(owner, layer)) continue;
-    const counts = { schema: DATASETS[owner].concepts.length, inst: graph.getNodes().filter(it => it.getModel().kind === 'inst' && (N[it.getID()].owner || CUR_DS) === owner).length };
-    const grp = planeLayer.addGroup({ name: 'plane-' + owner + '-' + layer, id: 'plane-' + owner + '-' + layer });
+    if (!editor && !planeVisible(owner, layer)) continue;
+    const counts = { schema: DATASETS[owner].concepts.length, inst: canvas.getNodes().filter(it => it.getModel().kind === 'inst' && (N[it.getID()].owner || CUR_DS) === owner).length };
+    const grp = target.addGroup({ name: 'plane-' + owner + '-' + layer, id: 'plane-' + owner + '-' + layer });
     const c = planeCorners(layer, g).map(([x, y]) => [x + offsetFor(owner, g), y]);
     const schema = layer === 'schema';
     grp.addShape('polygon', { attrs: { points: c, fill: schema ? 'l(90) 0:rgba(180,155,255,0.055) 1:rgba(180,155,255,0.015)' : 'l(90) 0:rgba(125,180,255,0.05) 1:rgba(125,180,255,0.012)',
@@ -277,11 +302,11 @@ function drawPlanes(g = GEO) {
     grp.addShape('text', { attrs: { x: c[2][0], y: c[2][1] + 12, text: ownersOnCanvas().length > 1 ? ontNameOf(owner) : schema ? '定义：概念 · 属性 · 关系模式' : '具体对象 · 挂靠原文片段', fontSize: 10, fontFamily: FONT, fill: '#5B6573', textAlign: 'right', textBaseline: 'top' }, capture: false });
   }
 }
-function sweepPlane(layer, dur = 900) {
-  if (!planeLayer || isReduced()) return;
-  const grp = planeLayer.findById('plane-' + ownersOnCanvas()[0] + '-' + layer);
+function sweepPlane(layer, dur = 900, target = planeLayer, owner = ownersOnCanvas()[0], geometry = GEO) {
+  if (!target || isReduced()) return;
+  const grp = target.findById('plane-' + owner + '-' + layer);
   if (!grp) return;
-  const c = planeCorners(layer);
+  const c = planeCorners(layer, geometry);
   const lerp = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
   const glow = grp.addShape('path', { attrs: { path: [['M', ...c[0]], ['L', ...c[1]]], stroke: hexA(LIME, .16), lineWidth: 10 }, capture: false });
   const ln = grp.addShape('path', { attrs: { path: [['M', ...c[0]], ['L', ...c[1]]], stroke: LIME, lineWidth: 1.2, shadowBlur: 10, shadowColor: hexA(LIME, .8) }, capture: false });
@@ -294,6 +319,7 @@ function sweepPlane(layer, dur = 900) {
 function initGraph() {
   const el = document.getElementById('g6');
   registerShapes();
+  GEO = geometryFor(STATE.mode);
   graph = new G6.Graph({
     container: el, width: el.clientWidth || 640, height: el.clientHeight || 420, minZoom: .08, maxZoom: 2.6,
     modes: { default: [{ type: 'drag-canvas', enableOptimize: false }, { type: 'zoom-canvas', sensitivity: 1.4, enableOptimize: false }, { type: 'drag-node', enableDelegate: false }] },
@@ -331,7 +357,7 @@ function initGraph() {
   new ResizeObserver(() => {
     const w = el.clientWidth, h = el.clientHeight;
     if (!w || !h) return;
-    if (w !== graph.get('width') || h !== graph.get('height')) { graph.changeSize(w, h); if (soloPlane || hiddenOwners.size || ownersOnCanvas().length > 1) fitAll(0); else positionOverlay(); }
+    if (w !== graph.get('width') || h !== graph.get('height')) { graph.changeSize(w, h); resizeScene(); }
   }).observe(el);
 }
 
@@ -647,30 +673,3 @@ function positionOverlay() {
   });
 }
 function updateZoomReadout() { const z = document.getElementById('zoomv'); if (z && graph) z.textContent = Math.round(getM()[0] * 100) + '%'; }
-
-/* ---------- small schema graph for the ontology page ---------- */
-let miniGraph = null;
-function renderMiniSchema(el) {
-  if (miniGraph) { miniGraph.destroy(); GRAPHS.splice(GRAPHS.indexOf(miniGraph), 1); miniGraph = null; }
-  registerShapes();
-  const g = { W: 820, D: 250, S: 0, gap: 0 };
-  const nodes = CONCEPTS.map(c => { const m = nodeModel(c.id, g); m.y += 10; return m; });
-  const edges = SCHEMA_EDGES.map(e => ({...edgeModel(e.id), editable:true}));
-  miniGraph = new G6.Graph({ container: el, width: el.clientWidth, height: el.clientHeight, fitView: true, fitViewPadding: [44, 30, 20, 30],
-    modes: { default: ['drag-canvas', 'zoom-canvas'] }, animate: false, minZoom: .4, maxZoom: 1.6 });
-  GRAPHS.push(miniGraph);
-  miniGraph.data({ nodes, edges }); miniGraph.render();
-  if (miniGraph.getZoom() > 1.15) { miniGraph.zoomTo(1.15); miniGraph.fitCenter(); }
-  miniGraph.on('node:click', e => selectConceptRow(e.item.getID()));
-  miniGraph.on('edge:dblclick', e => relationDialog(e.item.getID()));
-  miniGraph.on('node:dblclick', e => nodeDialog(e.item.getID()));
-  miniGraph.on('node:mouseenter', e => withDraft(STATE.ontSel, () => showTip(e.item.getID(), e.clientX, e.clientY)));
-  miniGraph.on('node:mousemove', e => moveTip(e.clientX, e.clientY));
-  miniGraph.on('node:mouseleave', hideTip);
-  new ResizeObserver(() => { if (miniGraph && el.clientWidth) { miniGraph.changeSize(el.clientWidth, el.clientHeight); miniGraph.fitView([44, 30, 20, 30]); if (miniGraph.getZoom() > 1.15) { miniGraph.zoomTo(1.15); miniGraph.fitCenter(); } } }).observe(el);
-}
-function miniFocus(cid) {
-  if (!miniGraph) return;
-  miniGraph.getNodes().forEach(it => { const m = it.getModel(); m.look = !cid ? 'base' : it.getID() === cid ? 'focus' : 'soft'; applyAttrs(it.getContainer(), nodeLook(m, m.look), 200); });
-  miniGraph.getEdges().forEach(it => { const m = it.getModel(); const on = !cid || m.source === cid || m.target === cid; m.look = !cid ? 'base' : on ? 'lit' : 'dim'; applyAttrs(it.getContainer(), edgeLook(m, m.look), 200); });
-}

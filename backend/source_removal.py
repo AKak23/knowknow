@@ -1,6 +1,6 @@
 """Remove a source and facts supported exclusively by its passages."""
 import json
-from . import store
+from . import store, policy_rules
 
 
 def unlink(g, doc):
@@ -8,7 +8,11 @@ def unlink(g, doc):
     if key not in g['docs']:
         raise ValueError('文件未关联该本体')
     g['docs'].remove(key)
+    g.get('evidence', {}).pop(key, None)
     removed={c['id'] for c in doc['chunks']}
+    if 'policies' in g:
+        g['policies'] = [r for r in g['policies'] if r['chunk'] not in removed]
+        policy_rules.validate(g)
     lost=set()
     for collection in ('edges','instances','concepts','schema','pnodes','pedges'):
         for node in g.get(collection,[]):
@@ -73,6 +77,12 @@ def delete(db,key,expected):
         db.execute('DELETE FROM '+table+' WHERE doc=?',(key,))
     db.execute("DELETE FROM records WHERE kind='membership' AND id=?",(key,))
     db.execute("DELETE FROM material_proposals WHERE EXISTS (SELECT 1 FROM json_each(binding,'$[3]') WHERE value=?)",(key,))
+    for related, raw in db.execute("SELECT id,data FROM docs WHERE json_extract(data,'$.prior')=?", (key,)).fetchall():
+        item=json.loads(raw)
+        item.update(prior=None,relation='',lineageRev=item.get('lineageRev',0)+1)
+        db.execute('UPDATE docs SET data=? WHERE id=?',(store.dumps(item),related))
+    from .file_operations import prune_receipts
+    prune_receipts(db, key, [])
     db.execute('DELETE FROM docs WHERE id=?',(key,))
     db.execute("INSERT OR IGNORE INTO records VALUES('deleted-file',?,1,'{}')",(key,))
     return {'deleted':key}

@@ -1,15 +1,16 @@
 const ACTIONS = {
   'delete-file':b=>removeFile(b.dataset.id),'delete-chat':b=>removeChat(b.dataset.id),
   'row-projects':fileProjectMenu,'row-project-save':saveRowProjects,'row-project-close':closeMenu,
-  'ontology-name':b=>renameOntology(ONTS.find(o=>o.id===b.dataset.id)),
-  'ont-projects':b=>ontologyMetadata(ONTS.find(o=>o.id===b.dataset.id)),
-  'remove-project':b=>confirmRemoval('project',b.dataset.id),'remove-ontology':b=>confirmRemoval('ontology',b.dataset.id),
+  'ont-more': ontologyMenu,
+  'ontology-name':b=>{closeMenu();renameOntology(ONTS.find(o=>o.id===b.dataset.id));},
+  'ont-projects':b=>{closeMenu();ontologyMetadata(ONTS.find(o=>o.id===b.dataset.id));},
+  'remove-project':b=>confirmRemoval('project',b.dataset.id),'remove-ontology':b=>{closeMenu();confirmRemoval('ontology',b.dataset.id);},
   'history-source':b=>{STATE.citationQuote={id:b.dataset.c,text:b.dataset.quote};setView('files',{doc:b.dataset.id,chunk:b.dataset.c});},
   'file-read': openFullText,
   'reindex': reindexDoc,
   'wiki-edit': b=>editWiki(b.dataset.id),
   'wiki-page': b=>wikiOpen(b.dataset.id),
-  'project-tab': b=>{projectTab=b.dataset.id;renderFilesPage();},
+  'project-tab': b=>{saveWikiPlace();projectTab=b.dataset.id;renderFilesPage();},
   'dispatch-note': ()=>prefillUpdate('补充：工单派单粒度为'),
   'lib-view': b=>switchLibraryView(b.dataset.id),
   'project-list': ()=>enterProject(),
@@ -50,12 +51,12 @@ const ACTIONS = {
   'lib-original': b=>getOriginal(b.dataset.id),
   'relation-new': ()=>relationDialog(),
   'relation-rename': b=>relationDialog(b.dataset.id),
-  'edit-instance': b=>editInstance(b.dataset.o,b.dataset.id),
+  'edit-instance': b=>instanceDialog(b.dataset.id),
   'node-new': ()=>nodeDialog(),
   'node-rename': b=>nodeDialog(b.dataset.id),
   'node-version': ()=>versionDialog(),
   'node-discard': ()=>modal('撤销草稿',`<p>撤销当前本体的 ${schemaDiff(STATE.ontSel).length} 项未保存修改？</p><div class="pacts"><button class="tbtn primary" data-act="node-discard-confirm">撤销修改</button><button class="tbtn ghost" data-act="dclose">继续编辑</button></div>`),
-  'node-discard-confirm': ()=>{drafts.delete(STATE.ontSel);STATE.conceptSel=null;$('#dlg').close();renderOntologyPage();},
+  'node-discard-confirm': ()=>{endDraft(STATE.ontSel);$('#dlg').close();renderOntologyPage();},
   'accept-question': () => acceptQuestion(),
   ask: b => {
     ask(b.dataset.q);
@@ -63,17 +64,28 @@ const ACTIONS = {
   },
   ent: b => { useTurn(b.closest('.turn')?.id); focusEntity(b.dataset.id, 'thread'); },
   concept: b => { useTurn(b.closest('.turn')?.id); focusConcept(b.dataset.id); },
-  chunk: b => { STATE.citationQuote = b.dataset.quote ? {id: b.dataset.id, text: b.dataset.quote} : null; useTurn(b.closest('.turn')?.id); focusChunk(b.dataset.id, b.closest('.turn') ? 'thread' : 'insp'); },
+  chunk: b => {
+    STATE.citationQuote = b.dataset.quote ? {id: b.dataset.id, text: b.dataset.quote} : null;
+    const turn = b.closest('.turn');
+    useTurn(turn?.id);
+    focusChunk(b.dataset.id, turn ? 'thread' : 'insp');
+  },
   path: b => { useTurn(b.closest('.turn')?.id); focusPath(b.dataset.id); },
-  edge: b => focusEdge(b.dataset.id),
+  edge: b => { useTurn(b.closest('.turn')?.id); focusEdge(b.dataset.id); },
   overview: b => { useTurn(b.dataset.t); ensurePanel(); overview(true); },
   claim: b => { revealInThread(`.cite[data-id="${b.dataset.id}"]`); markThread({ chunk: b.dataset.id }); },
   copy: b => copyTurn(b.dataset.t),
-  flag: () => { prefillUpdate('补充：', 3); toast('描述问题后发送，本体更新 Agent 会生成变更提案，确认后才会写入本体'); },
+  flag: b=>reviewAnswer(turnFor(b)),
   'fill-cancel': () => prefillUpdate('补充：新增「订单撤销」环节，依赖装维调度系统'),
   prefill: b => prefill(b),
   new: () => newChat(),
   view: b => { closeMenu(); setView(b.dataset.v, { o: b.dataset.o, tab: b.dataset.tab, id: b.dataset.id }); },
+  'locate-node': b => locateNode(b.dataset.id),
+  'graph-ask': () => subjectPrompt('ask'),
+  'graph-rename': () => subjectPrompt('rename'),
+  'graph-property': b => propertyMenu(b),
+  'graph-field': b => { closeMenu(); subjectPrompt('property', b.dataset.key); },
+  'graph-scope': () => subjectScope(),
   fold: () => { const a = $('#app');
     if (matchMedia('(max-width:720px)').matches) {
       a.classList.remove('mini','auto-mini'); a.classList.toggle('side-open'); return;
@@ -83,7 +95,16 @@ const ACTIONS = {
   keys: () => keysDialog(),
   dclose: () => $('#dlg').close(),
   scope: b => scopeMenu(b),
-  'remove-ref': b => { const c = curChat(); c.references = c.references.filter(id => id !== b.dataset.id); storeChat(c).catch(showError); if (!c.turns.length) renderHome(); refreshScopeLabels(); renderTop(); $('#q').focus(); },
+  'build-status': b => document.getElementById(b.dataset.turn)?.scrollIntoView({block:'start'}),
+  'current-graph': restoreChatGraph,
+  'route-auto': () => chooseSmartScope(),
+  'route-close': () => { $('#routeChoices').hidden = true; $('#q').focus(); },
+  'route-pick': b => {
+    if (STATE.busy || !smartScope() || !DATASETS[b.dataset.id]) return;
+    setScope(b.dataset.id);
+    $('#composer').requestSubmit();
+  },
+  'remove-ref': b => { const c = curChat(); c.references = c.references.filter(id => id !== b.dataset.id); syncCanvas(c); storeChat(c).catch(showError); if (!c.turns.length) renderHome(); refreshScopeLabels(); renderTop(); $('#q').focus(); },
   'canvas-owner': b => toggleCanvasOwner(b.dataset.id),
   'pick-ont': b => {
     closeMenu();
@@ -91,8 +112,15 @@ const ACTIONS = {
     if (!DATASETS[b.dataset.id]) return toast('本体尚未加载');
     setScope(b.dataset.id); toast(`之后的问题基于「${esc(ontNameOf(b.dataset.id))}」回答`);
   },
-  panel: () => STATE.scope && (STATE.panel ? closePanel() : (openPanel(), STATE.active ? overview(false) : (scene({ all: 'base' }), fitAll(0)))),
-  browse: b => { showDS(b.dataset.o || STATE.scope); scene({ all: 'base', camera: 'fit' }); STATE.sel = null; renderInspector(); },
+  panel: () => {
+    if (STATE.panel) { closePanel(); return restoreChatGraph(); }
+    if (!STATE.scope) return;
+    openPanel(); revealScene();
+  },
+  browse: b => {
+    showDS(b.dataset.o || scopeKey(chatScopes().map(id=>chatDataset(curChat(),id))));
+    revealScene();
+  },
   mode: b => { setMode(b.dataset.m); $$('[data-act="mode"]').forEach(x => x.setAttribute('aria-pressed', x.dataset.m === b.dataset.m)); },
   fit: () => fitAll(isReduced() ? 0 : 520),
   clear: () => onGraphBlank(),
@@ -109,13 +137,12 @@ const ACTIONS = {
   tab: b => { STATE.tab = b.dataset.t; STATE.inspOpen = true; renderInspector(); $(`#tab-${STATE.tab}`)?.focus(); },
   insp: () => { STATE.inspOpen = !STATE.inspOpen; renderInspector(); },
   upload: () => { STATE.fileTarget = null; $('#file').click(); },
-  unattach: () => { STATE.attach = null; renderAttach(); },
-  amode: b => { STATE.attachMode = b.dataset.m; renderAttach(); },
+  unattach: b => { STATE.attach.splice(Number(b.dataset.index),1); if(!STATE.attach.length)STATE.attach=null;renderAttach(); },
   'goto-task': () => { const c = chatOf(STATE.task && STATE.task.turn); if (c && c.id !== STATE.chatId) openChat(c.id); else setView('chat'); const t = STATE.task && $('#' + STATE.task.turn); t && t.scrollIntoView({ block: 'start', behavior: 'smooth' }); },
   ont: b => { STATE.ontSel = b.dataset.id; STATE.conceptSel = null; renderOntologyPage(); },
   otab: b => { STATE.ontTab = b.dataset.t; renderOntologyPage(); },
   crow: b => selectConceptRow(b.dataset.id),
-  'goto-ent': b => { const o = b.dataset.o || dsOfNode(b.dataset.id); showDS(o); focusEntity(b.dataset.id); },
+  'goto-ent': b => { if (STATE.view==='ontology') return selectModel(b.dataset.id,true); const o = b.dataset.o || dsOfNode(b.dataset.id); showDS(o); focusEntity(b.dataset.id); },
   'open-doc': b => setView('files', { doc: b.dataset.id, chunk: b.dataset.c }),
   file: b => selectFile(b.dataset.id),
   ffilter: b => { STATE.fileFilter = b.dataset.k; renderFilesPage(); },
@@ -131,8 +158,12 @@ const ACTIONS = {
 
   /* home & build */
   'new-build': () => newChat(null, { mode: 'build' }),
-  'use-ont': b => { newChat(null, { scope: b.dataset.id }); toast(`新对话基于「${esc(ontNameOf(b.dataset.id))}」回答`); },
-  'ont-agent': b => { newChat(null, {scope:b.dataset.id}); setAgent('update'); $('#q').focus(); toast('描述要更新的内容，或上传新材料'); },
+  'use-ont': b => b.form ? b.form.requestSubmit() : startOntologyChat(b.dataset.id),
+  'ont-agent': b => {
+    closeMenu();
+    if(drafts.has(b.dataset.id)) return toast('请先保存或放弃草稿，也可使用建模 Agent 继续编辑');
+    startOntologyChat(b.dataset.id,'update');
+  },
 
   /* agents */
   'at-agent': () => atAgent(),
@@ -144,8 +175,6 @@ const ACTIONS = {
     renderAgentsPage(); toast(a.enabled ? `已启用 ${esc(a.name)}` : `已停用 ${esc(a.name)}：不会再被 @ 或意图识别调用`);
   },
   'agent-try': b => { setView('chat'); setAgent(b.dataset.id); $('#q').focus(); },
-  'agent-new': () => agentDialog(),
-  'agent-create': () => createAgent(),
   'ag-base': b => radio(b),
   'ag-perm': b => radio(b),
 
@@ -157,6 +186,7 @@ function onClick(e) {
       (!e.target.closest('#side') || e.target.closest('[data-act=chat], [data-act=view], [data-act=new]'))) {
     app.classList.remove('side-open');
   }
+  if(e.target.name==='file-pick')return;
   const b = e.target.closest('[data-act]');
   if (!$('#menu').hidden && !e.target.closest('#menu')) closeMenu();
   if (STATE.mention && !e.target.closest('#mention') && e.target.id !== 'q') closeMention();
@@ -179,7 +209,21 @@ function onKey(e) {
   }
   if (!$('#menu').hidden) {
     if (e.key === 'Escape') { e.preventDefault(); closeMenu(); return; }
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); const items = $$('#menu button'), i = items.indexOf(document.activeElement); items[(i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length].focus(); return; }
+    if (e.isComposing) return;
+    if (e.key === 'Enter' && e.target.id === 'scope-search') {
+      e.preventDefault();
+      $('#menu [data-act="pick-ont"]:not([aria-disabled="true"])')?.click();
+      return;
+    }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      const items = $$('#menu #scope-search, #menu button:not(:disabled):not([aria-disabled="true"])');
+      if (items.length) {
+        const i = items.indexOf(document.activeElement);
+        items[(i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length].focus();
+      }
+      return;
+    }
   }
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setView('chat'); $('#q').focus(); return; }
   if (e.target.getAttribute && (e.target.getAttribute('role') === 'tab' || e.target.getAttribute('role') === 'radio') && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
@@ -188,7 +232,7 @@ function onKey(e) {
   }
   if (e.key === 'Escape') {
     if (typing() && $('#q').value) return;
-    if (STATE.view === 'chat' && STATE.panel) { e.preventDefault(); if (STATE.sel) onGraphBlank(); else closePanel(); }
+    if (STATE.view === 'chat' && STATE.panel) { e.preventDefault(); if (STATE.sel) onGraphBlank(); else ACTIONS.panel(); }
     return;
   }
   if (typing() || e.metaKey || e.ctrlKey || e.altKey) return;
@@ -197,7 +241,7 @@ function onKey(e) {
   else if (k === '?') keysDialog();
   else if (STATE.view !== 'chat') return;
   else if (k === 'g' || k === 'G') ACTIONS.panel();
-  else if (!STATE.panel) return;
+  else if (!STATE.panel || !STATE.scope) return;
   else if (k === 'f' || k === 'F') fitAll(isReduced() ? 0 : 520);
   else if (k === '[') cyclePath(-1);
   else if (k === ']') cyclePath(1);
@@ -212,11 +256,18 @@ function onKey(e) {
 function bindResizer() {
   const r = $('#resizer');
   let drag = null;
-  r.addEventListener('pointerdown', e => { drag = { x: e.clientX, w: STATE.panelW, total: $('#chatView').clientWidth }; r.setPointerCapture(e.pointerId); document.body.classList.add('resizing'); });
-  r.addEventListener('pointermove', e => { if (!drag) return; STATE.panelW = Math.max(.34, Math.min(.74, drag.w + (drag.x - e.clientX) / drag.total)); applyPanelW(); });
+  const adjust = (width, delta) => {
+    STATE.panelW = Math.max(.34, Math.min(.74, width - delta));
+    applyPanelW();
+  };
+  r.addEventListener('pointerdown', e => {
+    drag = {x:e.clientX, w:STATE.panelW, total:$('#chatView').clientWidth};
+    r.setPointerCapture(e.pointerId); document.body.classList.add('resizing');
+  });
+  r.addEventListener('pointermove', e => { if (drag) adjust(drag.w, (e.clientX - drag.x) / drag.total); });
   const end = () => { if (!drag) return; drag = null; document.body.classList.remove('resizing'); };
   r.addEventListener('pointerup', end); r.addEventListener('pointercancel', end);
-  r.addEventListener('keydown', e => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); STATE.panelW = Math.max(.34, Math.min(.74, STATE.panelW + (e.key === 'ArrowLeft' ? .03 : -.03))); applyPanelW(); } });
+  r.addEventListener('keydown', e => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); adjust(STATE.panelW, e.key === 'ArrowLeft' ? -.03 : .03); } });
 }
 function fileSize(f) { return f.size ? (f.size > 1048576 ? (f.size / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(f.size / 1024)) + ' KB') : '0 B'; }
 function init() {
@@ -225,15 +276,19 @@ function init() {
   STATE.fast = qs.has('fast');
   renderTop(); buildChat(); renderAttach();
   restoreThreads();
-  const first = CHATS.find(c=>c.id===qs.get('chat')) || makeChat({scope:ont()?.id||null});
+  const first = CHATS.find(c=>c.id===qs.get('chat')) || makeChat({scope:ont()?.id||null, autoScope:true});
   openChat(first.id,{noFocus:true});
   document.addEventListener('click', onClick);
+  document.addEventListener('change', e => {
+    const box = e.target.closest('.ratio-check');
+    if (box) updateRatio(box);
+  });
   document.addEventListener('keydown', onMentionKey, true);
   document.addEventListener('keydown', onKey);
   document.addEventListener('input', e => {
     const t = e.target;
-    if (t.id === 'q') { autosize(); updateMention(); }
-    if (t.id === 'project-query') { library.projectQuery=t.value; $('.project-grid').innerHTML=projectResults(); }
+    if (t.id === 'q') { $('#routeChoices').hidden = true; autosize(); updateMention(); }
+    if (t.id === 'project-query') { projectPage=0;library.projectQuery=t.value; $('.project-grid').innerHTML=projectResults(); }
     if (t.id === 'fq') { STATE.fileQuery = t.value; renderFileResults(); }
   });
   document.addEventListener('keydown', e => {
@@ -247,20 +302,26 @@ function init() {
     if (STATE.busy) return stopRun();
     const q = $('#q'), text = q.value.trim(), base = agentBase(STATE.agent);
     if (!text && !STATE.attach) return;
+    if (base === 'update' && /(?:改名为「」|[」”"]的|[=＝])$/.test(text)) {
+      q.focus();
+      return toast('请补全要修改的内容');
+    }
     q.value = ''; autosize(); closeMention();
     submitText(text);
   });
-  $('#file').addEventListener('change', e => { const f = e.target.files[0]; if (f) takeFile(f); e.target.value = ''; });
+  $('#file').addEventListener('change', e => { for(const f of e.target.files) takeFile(f); e.target.value = ''; });
   let dragDepth = 0;
   const hasFiles = e => e.dataTransfer && [...e.dataTransfer.types].includes('Files');
-  document.addEventListener('dragenter', e => { if (hasFiles(e)) { dragDepth++; document.body.classList.add('dropping'); } });
+  document.addEventListener('dragenter', e => { if (!$('#dlg').open && hasFiles(e)) { dragDepth++; document.body.classList.add('dropping'); } });
   document.addEventListener('dragleave', e => { if (!hasFiles(e)) return; dragDepth = Math.max(0, dragDepth - 1); if (!dragDepth) document.body.classList.remove('dropping'); });
   document.addEventListener('dragover', e => { if (hasFiles(e)) e.preventDefault(); });
-  document.addEventListener('drop', e => { if (!hasFiles(e)) return; e.preventDefault(); dragDepth = 0; document.body.classList.remove('dropping'); if (STATE.view === 'files') { uploadDialog(e.dataTransfer.files); return; } const f = e.dataTransfer.files[0]; if (f) takeFile(f); });
+  document.addEventListener('drop', e => { if (!hasFiles(e)) return; e.preventDefault(); dragDepth = 0; document.body.classList.remove('dropping'); if($('#dlg').open)return; if (STATE.view === 'files') { uploadDialog(e.dataTransfer.files); return; } for(const f of e.dataTransfer.files) takeFile(f); });
   bindResizer();
+  bindGraphSearch();
   bindChatDnD();
   matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', () => renderSide());
   if (innerWidth < 1100) $('#app').classList.add('mini');
   if (qs.get('q')) setTimeout(() => submitText(qs.get('q')), 200);
+  else if (qs.get('view') === 'ontology') setView('ontology');
   else $('#q').focus();
 }

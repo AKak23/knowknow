@@ -7,7 +7,7 @@ import tempfile
 from functools import lru_cache
 from hashlib import sha256
 
-from . import retrieval, store
+from . import evidence, retrieval, store
 
 
 def fingerprints(db, ids):
@@ -110,7 +110,8 @@ def broadband_business_template(db, version=None):
     return info,store.seed_graph('o1')
 
 
-def publish_broadband(db, name, docs, version, scope=None, note='', snapshot=None):
+def stage_broadband(db, name, docs, version, scope=None, note='', snapshot=None, *, job=None, origin=None):
+    from . import build_reviews
     from .ontology import ident
     template, graph = snapshot or broadband_business_template(db,version)
     uploaded = [store.document(db,key) for key in docs]
@@ -154,10 +155,13 @@ def publish_broadband(db, name, docs, version, scope=None, note='', snapshot=Non
         info['desc'] = '业务范围：'+'、'.join(scenarios[key] for key in scope)
     if note:
         info['desc'] = (info.get('desc','')+'\n'+note).strip()
-    info = store.publish(db,info,graph,'按家庭宽带业务模板构建',[['+','上传材料',d['name']] for d in uploaded],
-                         operation='build-broadband')
-    return dict(status='COMPLETED',stage='已发布',ontology=info,
-                chunks=sum(len(d['chunks']) for d in uploaded),fixedBuild=True)
+    if 'evidence' in graph:
+        for d in uploaded:
+            graph['evidence'].setdefault(d['id'], [c['id'] for c in d['chunks']])
+    state = build_reviews.stage_graph(db, job, info, graph, '按家庭宽带业务模板构建',
+                                      [['+','上传材料',d['name']] for d in uploaded], 'reviewed-fallback',
+                                      operation='build-broadband', origin=origin)
+    return dict(state, chunks=sum(len(d['chunks']) for d in uploaded), fixedBuild=True)
 
 
 def build_backup(db, doc_ids):
@@ -228,7 +232,7 @@ def preset_answer(db, question, scopes):
             if (graph_version(db,owner) != block['version'] or
                     sha256(store.dumps(graph).encode()).hexdigest() != block['graphSha256']):
                 return None
-        chunks = {c['id']:(doc,c) for doc in graph['docs'] for c in store.document(db,doc)['chunks']}
+        chunks = {c['id']:(doc,c) for doc in graph['docs'] for c in evidence.chunks(db,graph,doc)}
         if prefix and not entry['routes']:
             # Extra uploads can supply evidence for a previously unanswered question.
             hits, _ = retrieval.search_one(db,owner,question,snapshot=(info,graph))
@@ -306,7 +310,7 @@ def remap_claims(db, graph, result, cached):
     for key in graph['docs']:
         row = db.execute('SELECT data,original FROM docs WHERE id=?',(key,)).fetchone()
         digest = sha256(row[1]).digest()
-        for c in json.loads(row[0])['chunks']:
+        for c in evidence.chunks(db,graph,key):
             current.setdefault((digest,c['page'],c['text']),[]).append((key,c))
     answer = dict(result,results=list(result['results']),claims=[])
     for claim in cached['claims']:

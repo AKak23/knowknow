@@ -5,7 +5,7 @@ import unittest
 from uuid import uuid4
 from unittest.mock import patch
 
-from backend import demo_support, documents, library_management, native_build, store
+from backend import build_reviews, demo_support, documents, library_management, native_build, store
 
 
 class DemoModelsTest(unittest.TestCase):
@@ -17,6 +17,13 @@ class DemoModelsTest(unittest.TestCase):
         demo_support.install(self.path)
         self.owners = {json.loads(row[2])['name']: row[0] for row in demo_support.snapshot()[0]}
 
+    def approve(self, db, state):
+        self.assertEqual(state['status'], 'PENDING_REVIEW')
+        proposal = state['proposal']
+        detail = build_reviews.BuildReviews(db).detail(proposal)[1]
+        self.assertFalse(db.execute('SELECT 1 FROM versions WHERE owner=?',(detail['owner'],)).fetchone())
+        return build_reviews.decide(db, dict(proposal=proposal, revision=1, action='publish'))
+
     def test_restart_dispatches_pending_jobs_without_a_status_request(self):
         with store.connection(self.path,True) as db:
             for name,status in [('waiting','QUEUED'),('interrupted','RUNNING'),('finished','COMPLETED')]:
@@ -27,7 +34,7 @@ class DemoModelsTest(unittest.TestCase):
             jobs.pool.shutdown()
             self.assertEqual([call.args[0] for call in run.call_args_list],['waiting','interrupted'])
 
-    def test_fixed_build_requires_upload_and_publishes_business_graph_once(self):
+    def test_fixed_build_requires_upload_and_review_before_publication(self):
         with store.connection(self.path,True) as db:
             raw = '本次上传的装维业务手册。'.encode()
             doc = documents.parse('装维手册.txt',raw)
@@ -49,8 +56,11 @@ class DemoModelsTest(unittest.TestCase):
             self.assertTrue(result['fixedBuild'])
             self.assertEqual(result['source'],'reviewed-fallback')
             self.assertEqual(jobs.status('fixed'),result)
-            with store.connection(self.path) as db:
-                info,graph = store.published(db,result['ontology']['id'])
+            with store.connection(self.path,True) as db:
+                approved = self.approve(db, result)
+                with self.assertRaises(store.Conflict):
+                    build_reviews.decide(db,dict(proposal=result['proposal'],revision=1,action='publish'))
+                info,graph = store.published(db,approved['id'])
                 self.assertEqual((info['name'],info['version']),('家庭宽带本体',1))
                 self.assertEqual(graph['docs'],original['docs'] + request['docs'])
                 for layer in ('concepts','instances'):
@@ -78,10 +88,10 @@ class DemoModelsTest(unittest.TestCase):
             for token in ('before','after'):
                 native_build.write_state(self.path,token,status='FAILED',gatewayFailed=True,error='HTTP 503')
                 self.assertTrue(jobs.status(token)['fixedBuild'])
-        with store.connection(self.path) as db:
-            _,before = store.published(db,jobs.status('before')['ontology']['id'])
+        with store.connection(self.path,True) as db:
+            _,before = store.published(db,self.approve(db,jobs.status('before'))['id'])
             self.assertEqual(before['instances'][0]['name'],'场景定制')
-            owner = jobs.status('after')['ontology']['id']
+            owner = self.approve(db,jobs.status('after'))['id']
             info,after = store.published(db,owner)
             self.assertEqual(info['version'],1)
             self.assertEqual([n['id'] for n in after['instances'] if n['type']=='scenario'],[owner+'_i_install'])
@@ -91,7 +101,7 @@ class DemoModelsTest(unittest.TestCase):
     def test_broadband_copy_answers_use_its_own_graph_and_sources(self):
         with store.connection(self.path, True) as db:
             info, template = store.published(db,'o1')
-            copy = demo_support.publish_broadband(db,'家庭宽带本体',[],info['version'])['ontology']['id']
+            copy = self.approve(db,demo_support.stage_broadband(db,'家庭宽带本体',[],info['version']))['id']
             _, graph = store.published(db,copy)
             edges = {edge['id'] for edge in graph['edges']}
             for question in demo_support.preset_library()['o1']['questions']:
@@ -104,21 +114,21 @@ class DemoModelsTest(unittest.TestCase):
                     for row in answer['results']:
                         self.assertEqual(row['owner'],copy)
                         self.assertTrue(set(row['path']['edges']).issubset(edges))
-            partial = demo_support.publish_broadband(db,'仅报修',[],info['version'],['i_repair'])['ontology']['id']
+            partial = self.approve(db,demo_support.stage_broadband(db,'仅报修',[],info['version'],['i_repair']))['id']
             self.assertIsNone(demo_support.preset_answer(db,'家庭宽带装机依赖哪些系统？',[partial]))
             raw = '本社区宽带装机费用为每次 100 元。'.encode()
             doc = documents.parse('收费细则.txt',raw)
             db.execute('INSERT INTO docs VALUES(?,?,?)',(doc['id'],store.dumps(doc),raw))
-            priced = demo_support.publish_broadband(db,'含收费文件',[doc['id']],info['version'])['ontology']['id']
+            priced = self.approve(db,demo_support.stage_broadband(db,'含收费文件',[doc['id']],info['version']))['id']
             self.assertIsNone(demo_support.preset_answer(db,'装机费用怎么收？',[priced]))
 
     def test_selected_scope_and_note_reach_the_published_graph(self):
         with store.connection(self.path,True) as db:
             info, template = store.published(db,'o1')
             scenario = next(n for n in template['instances'] if n['type']=='scenario')
-            result = demo_support.publish_broadband(db,'范围验收',template['docs'][:1],info['version'],
-                                                    [scenario['id']],'使用确认的办理口径')
-            published,graph = store.published(db,result['ontology']['id'])
+            result = self.approve(db,demo_support.stage_broadband(db,'范围验收',template['docs'][:1],info['version'],
+                                                    [scenario['id']],'使用确认的办理口径'))
+            published,graph = store.published(db,result['id'])
             self.assertIn('使用确认的办理口径',published['desc'])
             self.assertEqual([n['name'] for n in graph['instances'] if n['type']=='scenario'],[scenario['name']])
             nodes={n['id'] for n in graph['instances']}

@@ -1,0 +1,1667 @@
+{
+  "fixture": "3325d079b358d2a8bcc7f7b75c7fbc0e869145c3c6982bf8156b25ea135f2b7a",
+  "vector": {
+    "model": "bge-small-zh-v1.5",
+    "revision": "75c43b069aac4d136ba6bc1122f995fedcfd2781-int8",
+    "dimension": 512,
+    "weights": {
+      "dense": 1.0,
+      "text": 1.0,
+      "graph": 1.0
+    },
+    "top_k": 8,
+    "min_cosine": 0.45
+  },
+  "k": 3,
+  "reader": "local-extractive-v1",
+  "requests": 143,
+  "metrics": {
+    "positive": 26,
+    "multi": 15,
+    "controlled": 22,
+    "paired": {
+      "change": true,
+      "keep-history": true,
+      "other-region": true,
+      "other-topic": true,
+      "phone": true
+    },
+    "methods": {
+      "text": {
+        "controlled": 5,
+        "first": 9,
+        "complete": 9,
+        "multi": 1,
+        "direct": 23,
+        "returned": 74
+      },
+      "dense": {
+        "controlled": 9,
+        "first": 14,
+        "complete": 13,
+        "multi": 6,
+        "direct": 30,
+        "returned": 74
+      },
+      "rrf": {
+        "controlled": 7,
+        "first": 11,
+        "complete": 11,
+        "multi": 4,
+        "direct": 28,
+        "returned": 74
+      },
+      "graph": {
+        "controlled": 7,
+        "first": 11,
+        "complete": 11,
+        "multi": 4,
+        "direct": 28,
+        "returned": 74
+      },
+      "ontology": {
+        "controlled": 22,
+        "first": 26,
+        "complete": 26,
+        "multi": 15,
+        "direct": 44,
+        "returned": 48
+      }
+    },
+    "failures": []
+  },
+  "results": [
+    {
+      "id": "change",
+      "category": "修订",
+      "version": "v3",
+      "question": "2026年6月1日广西个人家庭宽带起费时间？",
+      "gold": [
+        "X1",
+        "G1"
+      ],
+      "primary": [
+        "X1"
+      ],
+      "expected": "resolved",
+      "rankings": {
+        "text": [
+          "N1",
+          "X3",
+          "N2"
+        ],
+        "dense": [
+          "N1",
+          "X1",
+          "X3"
+        ],
+        "rrf": [
+          "N1",
+          "X3",
+          "X1"
+        ],
+        "graph": [
+          "N1",
+          "X3",
+          "X1"
+        ],
+        "ontology": [
+          "X1",
+          "G1"
+        ]
+      },
+      "controlled": {
+        "text": false,
+        "dense": false,
+        "rrf": false,
+        "graph": false,
+        "ontology": true
+      },
+      "decision": {
+        "status": "resolved",
+        "values": {
+          "X1": "激活当日"
+        },
+        "proof": [
+          "G1",
+          "X1"
+        ],
+        "literal": true,
+        "correct": true
+      }
+    },
+    {
+      "id": "keep-history",
+      "category": "修订",
+      "version": "v3",
+      "question": "2026年5月31日广西个人家庭宽带起费时间？",
+      "gold": [
+        "X1",
+        "G1"
+      ],
+      "primary": [
+        "X1"
+      ],
+      "expected": "resolved",
+      "rankings": {
+        "text": [
+          "N1",
+          "N2",
+          "X1"
+        ],
+        "dense": [
+          "X1",
+          "N1",
+          "X3"
+        ],
+        "rrf": [
+          "N1",
+          "X1",
+          "N2"
+        ],
+        "graph": [
+          "N1",
+          "X1",
+          "N2"
+        ],
+        "ontology": [
+          "X1",
+          "G1"
+        ]
+      },
+      "controlled": {
+        "text": false,
+        "dense": false,
+        "rrf": false,
+        "graph": false,
+        "ontology": true
+      },
+      "decision": {
+        "status": "resolved",
+        "values": {
+          "X1": "激活当日"
+        },
+        "proof": [
+          "G1",
+          "X1"
+        ],
+        "literal": true,
+        "correct": true
+      }
+    },
+    {
+      "id": "other-region",
+      "category": "地区",
+      "version": "v3",
+      "question": "2026年6月1日广东个人家庭宽带起费时间？",
+      "gold": [
+        "D1",
+        "G1"
+      ],
+      "primary": [
+        "D1"
+      ],
+      "expected": "resolved",
+      "rankings": {
+        "text": [
+          "N2",
+          "N1",
+          "D1"
+        ],
+        "dense": [
+          "N2",
+          "D1",
+          "G1"
+        ],
+        "rrf": [
+          "N2",
+          "D1",
+          "N1"
+        ],
+        "graph": [
+          "N2",
+          "D1",
+          "N1"
+        ],
+        "ontology": [
+          "D1",
+          "G1"
+        ]
+      },
+      "controlled": {
+        "text": false,
+        "dense": true,
+        "rrf": false,
+        "graph": false,
+        "ontology": true
+      },
+      "decision": {
+        "status": "resolved",
+        "values": {
+          "D1": "签约次日"
+        },
+        "proof": [
+          "D1",
+          "G1"
+        ],
+        "literal": true,
+        "correct": true
+      }
+    },
+    {
+      "id": "other-topic",
+      "category": "回归",
+      "version": "v3",
+      "question": "工单归档依赖哪个系统？",
+      "gold": [
+        "N4"
+      ],
+      "primary": [
+        "N4"
+      ],
+      "expected": "ordinary",
+      "rankings": {
+        "text": [
+          "N4"
+        ],
+        "dense": [
+          "N4"
+        ],
+        "rrf": [
+          "N4"
+        ],
+        "graph": [
+          "N4"
+        ],
+        "ontology": [
+          "N4"
+        ]
+      },
+      "controlled": {},
+      "decision": {
+        "status": "ordinary",
+        "values": {},
+        "proof": [],
+        "literal": true,
+        "correct": true
+      }
+    },
+    {
+      "id": "phone",
+      "category": "回归",
+      "version": "v3",
+      "question": "家庭宽带故障报修电话是什么？",
+      "gold": [
+        "N3"
+      ],
+      "primary": [
+        "N3"
+      ],
+      "expected": "ordinary",
+      "rankings": {
+        "text": [
+          "N3",
+          "G3",
+          "G4"
+        ],
+        "dense": [
+          "N3",
+          "N2",
+          "N1"
+        ],
+        "rrf": [
+          "N3",
+          "G3",
+          "X3"
+        ],
+        "graph": [
+          "N3",
+          "G3",
+          "X3"
+        ],
+        "ontology": [
+          "N3",
+          "N2",
+          "N1"
+        ]
+      },
+      "controlled": {},
+      "decision": {
+        "status": "ordinary",
+        "values": {},
+        "proof": [],
+        "literal": true,
+        "correct": true
+      }
+    },
+    {
+      "id": "change",
+      "category": "修订",
+      "version": "v4",
+      "question": "2026年6月1日广西个人家庭宽带起费时间？",
+      "gold": [
+        "X2",
+        "G1"
+      ],
+      "primary": [
+        "X2"
+      ],
+      "expected": "resolved",
+      "rankings": {
+        "text": [
+          "N1",
+          "X2",
+          "N2"
+        ],
+        "dense": [
+          "X2",
+          "N1",
+          "X1"
+        ],
+        "rrf": [
+          "X2",
+          "N1",
+          "X1"
+        ],
+        "graph": [
+          "X2",
+          "N1",
+          "X1"
+        ],
+        "ontology": [
+          "X2",
+          "G1"
+        ]
+      },
+      "controlled": {
+        "text": false,
+        "dense": false,
+        "rrf": false,
+        "graph": false,
+        "ontology": true
+      },
+      "decision": {
+        "status": "resolved",
+        "values": {
+          "X2": "激活次日"
+        },
+        "proof": [
+          "G1",
+          "X2"
+        ],
+        "literal": true,
+        "correct": true
+      }
+    },
+    {
+      "id": "keep-history",
+      "category": "修订",
+      "version": "v4",
+      "question": "2026年5月31日广西个人家庭宽带起费时间？",
+      "gold": [
+        "X1",
+        "G1"
+      ],
+      "primary": [
+        "X1"
+      ],
+      "expected": "resolved",
+      "rankings": {
+        "text": [
+          "N1",
+          "X2",
+          "N2"
+        ],
+        "dense": [
+          "X1",
+          "X2",
+          "N1"
+        ],
+        "rrf": [
+          "N1",
+          "X2",
+          "X1"
+        ],
+        "graph": [
+          "N1",
+          "X2",
+          "X1"
+        ],
+        "ontology": [
+          "X1",
+          "G1"
+        ]
+      },
+      "controlled": {
+        "text": false,
+        "dense": false,
+        "rrf": false,
+        "graph": false,
+        "ontology": true
+      },
+      "decision": {
+        "status": "resolved",
+        "values": {
+          "X1": "激活当日"
+        },
+        "proof": [
+          "G1",
+          "X1"
+        ],
+        "literal": true,
+        "correct": true
+      }
+    },
+    {
+      "id": "other-region",
+      "category": "地区",
+      "version": "v4",
+      "question": "2026年6月1日广东个人家庭宽带起费时间？",
+      "gold": [
+        "D1",
+        "G1"
+      ],
+      "primary": [
+        "D1"
+      ],
+      "expected": "resolved",
+      "rankings": {
+        "text": [
+          "N2",
+          "X2",
+          "N1"
+        ],
+        "dense": [
+          "N2",
+          "D1",
+          "G1"
+        ],
+        "rrf": [
+          "N2",
+          "D1",
+          "X2"
+        ],
+        "graph": [
+          "N2",
+          "D1",
+          "X2"
+        ],
+        "ontology": [
+          "D1",
+          "G1"
+        ]
+      },
+      "controlled": {
+        "text": false,
+        "dense": true,
+        "rrf": false,
+        "graph": false,
+        "ontology": true
+      },
+      "decision": {
+        "status": "resolved",
+        "values": {
+          "D1": "签约次日"
+        },
+        "proof": [
+          "D1",
+          "G1"
+        ],
+        "literal": true,
+        "correct": true
+      }
+    },
+    {
+      "id": "other-topic",
+      "category": "回归",
+      "version": "v4",
+      "question": "工单归档依赖哪个系统？",
+      "gold": [
+        "N4"
+      ],
+      "primary": [
+        "N4"
+      ],
+      "expected": "ordinary",
+      "rankings": {
+        "text": [
+          "N4"
+        ],
+        "dense": [
+          "N4"
+        ],
+        "rrf": [
+          "N4"
+        ],
+        "graph": [
+          "N4"
+        ],
+        "ontology": [
+          "N4"
+        ]
+      },
+      "controlled": {},
+      "decision": {
+        "status": "ordinary",
+        "values": {},
+        "proof": [],
+        "literal": true,
+        "correct": true
+      }
+    },
+    {
+      "id": "phone",
+      "category": "回归",
+      "version": "v4",
+      "question": "家庭宽带故障报修电话是什么？",
+      "gold": [
+        "N3"
+      ],
+      "primary": [
+        "N3"
+      ],
+      "expected": "ordinary",
+      "rankings": {
+        "text": [
+          "N3",
+          "G3",
+          "G4"
+        ],
+        "dense": [
+          "N3",
+          "N2",
+          "D3"
+        ],
+        "rrf": [
+          "N3",
+          "G3",
+          "D3"
+        ],
+        "graph": [
+          "N3",
+          "G3",
+          "D3"
+        ],
+        "ontology": [
+          "N3",
+          "N2",
+          "N1"
+        ]
+      },
+      "controlled": {},
+      "decision": {
+        "status": "ordinary",
+        "values": {},
+        "proof": [],
+        "literal": true,
+        "correct": true
+      }
+    },
+    {
+      "id": "national",
+      "category": "地区",
+      "version": "v4",
+      "question": "2026年集团通则下个人家宽起费时间？",
+      "gold": [
+        "G1"
+      ],
+      "primary": [
+        "G1"
+      ],
+      "expected": "resolved",
+      "rankings": {
+        "text": [
+          "G1",
+          "N2",
+          "G5"
+        ],
+        "dense": [
+          "G1",
+          "G4",
+          "G2"
+        ],
+        "rrf": [
+          "G1",
+          "G4",
+          "N2"
+        ],
+        "graph": [
+          "G1",
+          "G4",
+          "N2"
+        ],
+        "ontology": [
+          "G1"
+        ]
+      },
+      "controlled": {
+        "text": true,
+        "dense": true,
+        "rrf": true,
+        "graph": true,
+        "ontology": true
+      },
+      "decision": {
+        "status": "resolved",
+        "values": {
+          "G1": "竣工当日"
+        },
+        "proof": [
+          "G1"
+        ],
+        "literal": true,
+        "correct": true
+      }
+    },
+    {
+      "id": "other-province",
+      "category": "地区",
+      "version": "v4",
+      "question": "2026年6月1日河南个人家宽什么时候开始计费？",
+      "gold": [
+        "G1"
+      ],
+      "primary": [
+        "G1"
+      ],
+      "expected": "resolved",
+      "rankings": {
+        "text": [
+          "X2",
+          "X3",
+          "N2"
+        ],
+        "dense": [
+          "G1",
+          "X2",
+          "X1"
+        ],
+        "rrf": [
+          "X2",
+          "G1",
+          "N2"
+        ],
+        "graph": [
+          "X2",
+          "G1",
+          "N2"
+        ],
+        "ontology": [
+          "G1"
+        ]
+      },
+      "controlled": {
+        "text": false,
+        "dense": true,
+        "rrf": true,
+        "graph": true,
+        "ontology": true
+      },
+      "decision": {
+        "status": "resolved",
+        "values": {
+          "G1": "竣工当日"
+        },
+        "proof": [
+          "G1"
+        ],
+        "literal": true,
+        "correct": true
+      }
+    },
+    {
+      "id": "older",
+      "category": "时效",
+      "version": "v4",
+      "question": "2024年12月31日广西个人家宽起费时间是什么？",
+      "gold": [
+        "G1"
+      ],
+      "primary": [
+        "G1"
+      ],
+      "expected": "resolved",
+      "rankings": {
+        "text": [
+          "G1",
+          "N1",
+          "N2"
+        ],
+        "dense": [
+          "G1",
+          "X1",
+          "X2"
+        ],
+        "rrf": [
+          "G1",
+          "X1",
+          "N1"
+        ],
+        "graph": [
+          "G1",
+          "X1",
+          "N1"
+        ],
+        "ontology": [
+          "G1"
+        ]
+      },
+      "controlled": {
+        "text": true,
+        "dense": true,
+        "rrf": true,
+        "graph": true,
+        "ontology": true
+      },
+      "decision": {
+        "status": "resolved",
+        "values": {
+          "G1": "竣工当日"
+        },
+        "proof": [
+          "G1"
+        ],
+        "literal": true,
+        "correct": true
+      }
+    },
+    {
+      "id": "ends",
+      "category": "时效",
+      "version": "v4",
+      "question": "2026年6月30日广西个人家庭宽带装机时限？",
+      "gold": [
+        "X3",
+        "G3"
+      ],
+      "primary": [
+        "X3"
+      ],
+      "expected": "resolved",
+      "rankings": {
+        "text": [
+          "X3",
+          "X2",
+          "N2"
+        ],
+        "dense": [
+          "X3",
+          "D3",
+          "X2"
+        ],
+        "rrf": [
+          "X3",
+          "X2",
+          "D3"
+        ],
+        "graph": [
+          "X3",
+          "X2",
+          "D3"
+        ],
+        "ontology": [
+          "X3",
+          "G3"
+        ]
+      },
+      "controlled": {
+        "text": false,
+        "dense": false,
+        "rrf": false,
+        "graph": false,
+        "ontology": true
+      },
+      "decision": {
+        "status": "resolved",
+        "values": {
+          "X3": "48小时"
+        },
+        "proof": [
+          "G3",
+          "X3"
+        ],
+        "literal": true,
+        "correct": true
+      }
+    },
+    {
+      "id": "expired",
+      "category": "时效",
+      "version": "v4",
+      "question": "2026年7月1日广西个人家庭宽带装机时限？",
+      "gold": [
+        "G3"
+      ],
+      "primary": [
+        "G3"
+      ],
+      "expected": "resolved",
+      "rankings": {
+        "text": [
+          "X3",
+          "N2",
+          "G3"
+        ],
+        "dense": [
+          "X3",
+          "D3",
+          "X2"
+        ],
+        "rrf": [
+          "X3",
+          "D3",
+          "N2"
+        ],
+        "graph": [
+          "X3",
+          "D3",
+          "N2"
+        ],
+        "ontology": [
+          "G3"
+        ]
+      },
+      "controlled": {
+        "text": true,
+        "dense": false,
+        "rrf": false,
+        "graph": false,
+        "ontology": true
+      },
+      "decision": {
+        "status": "resolved",
+        "values": {
+          "G3": "72小时"
+        },
+        "proof": [
+          "G3"
+        ],
+        "literal": true,
+        "correct": true
+      }
+    },
+    {
+      "id": "future",
+      "category": "时效",
+      "version": "v4",
+      "question": "2026年12月31日广东个人家宽几天装好？",
+      "gold": [
+        "G3"
+      ],
+      "primary": [
+        "G3"
+      ],
+      "expected": "resolved",
+      "rankings": {
+        "text": [
+          "N2",
+          "G1",
+          "X2"
+        ],
+        "dense": [
+          "N2",
+          "D3",
+          "G1"
+        ],
+        "rrf": [
+          "N2",
+          "G1",
+          "D3"
+        ],
+        "graph": [
+          "N2",
+          "G1",
+          "D3"
+        ],
+        "ontology": [
+          "G3"
+        ]
+      },
+      "controlled": {
+        "text": false,
+        "dense": false,
+        "rrf": false,
+        "graph": false,
+        "ontology": true
+      },
+      "decision": {
+        "status": "resolved",
+        "values": {
+          "G3": "72小时"
+        },
+        "proof": [
+          "G3"
+        ],
+        "literal": true,
+        "correct": true
+      }
+    },
+    {
+      "id": "starts",
+      "category": "时效",
+      "version": "v4",
+      "question": "2027年1月1日广东个人家宽几天装好？",
+      "gold": [
+        "D3",
+        "G3"
+      ],
+      "primary": [
+        "D3"
+      ],
+      "expected": "resolved",
+      "rankings": {
+        "text": [
+          "N2",
+          "D3",
+          "G1"
+        ],
+        "dense": [
+          "N2",
+          "D3",
+          "G1"
+        ],
+        "rrf": [
+          "N2",
+          "D3",
+          "G1"
+        ],
+        "graph": [
+          "N2",
+          "D3",
+          "G1"
+        ],
+        "ontology": [
+          "D3",
+          "G3"
+        ]
+      },
+      "controlled": {
+        "text": false,
+        "dense": false,
+        "rrf": false,
+        "graph": false,
+        "ontology": true
+      },
+      "decision": {
+        "status": "resolved",
+        "values": {
+          "D3": "36小时"
+        },
+        "proof": [
+          "D3",
+          "G3"
+        ],
+        "literal": true,
+        "correct": true
+      }
+    },
+    {
+      "id": "alias",
+      "category": "语义",
+      "version": "v4",
+      "question": "2026年7月广西个人家宽哪天开始扣费？",
+      "gold": [
+        "X2",
+        "G1"
+      ],
+      "primary": [
+        "X2"
+      ],
+      "expected": "resolved",
+      "rankings": {
+        "text": [
+          "N1",
+          "X2",
+          "X3"
+        ],
+        "dense": [
+          "G1",
+          "X1",
+          "X2"
+        ],
+        "rrf": [
+          "G1",
+          "N1",
+          "X2"
+        ],
+        "graph": [
+          "G1",
+          "N1",
+          "X2"
+        ],
+        "ontology": [
+          "X2",
+          "G1"
+        ]
+      },
+      "controlled": {
+        "text": false,
+        "dense": true,
+        "rrf": true,
+        "graph": true,
+        "ontology": true
+      },
+      "decision": {
+        "status": "resolved",
+        "values": {
+          "X2": "激活次日"
+        },
+        "proof": [
+          "G1",
+          "X2"
+        ],
+        "literal": true,
+        "correct": true
+      }
+    },
+    {
+      "id": "other-alias",
+      "category": "语义",
+      "version": "v4",
+      "question": "2026年广西企业用户办企线什么时候开始收钱？",
+      "gold": [
+        "X5",
+        "G5"
+      ],
+      "primary": [
+        "X5"
+      ],
+      "expected": "resolved",
+      "rankings": {
+        "text": [
+          "G5",
+          "X2",
+          "X3"
+        ],
+        "dense": [
+          "X5",
+          "G5",
+          "X2"
+        ],
+        "rrf": [
+          "G5",
+          "X5",
+          "X2"
+        ],
+        "graph": [
+          "G5",
+          "X5",
+          "X2"
+        ],
+        "ontology": [
+          "X5",
+          "G5"
+        ]
+      },
+      "controlled": {
+        "text": false,
+        "dense": true,
+        "rrf": true,
+        "graph": true,
+        "ontology": true
+      },
+      "decision": {
+        "status": "resolved",
+        "values": {
+          "X5": "验收次月首日"
+        },
+        "proof": [
+          "G5",
+          "X5"
+        ],
+        "literal": true,
+        "correct": true
+      }
+    },
+    {
+      "id": "price",
+      "category": "语义",
+      "version": "v4",
+      "question": "2026年广西个人家宽装机费多少？",
+      "gold": [
+        "G4"
+      ],
+      "primary": [
+        "G4"
+      ],
+      "expected": "resolved",
+      "rankings": {
+        "text": [
+          "N2",
+          "N1",
+          "X3"
+        ],
+        "dense": [
+          "X3",
+          "N2",
+          "D3"
+        ],
+        "rrf": [
+          "N2",
+          "X3",
+          "N1"
+        ],
+        "graph": [
+          "N2",
+          "X3",
+          "N1"
+        ],
+        "ontology": [
+          "G4"
+        ]
+      },
+      "controlled": {
+        "text": false,
+        "dense": false,
+        "rrf": false,
+        "graph": false,
+        "ontology": true
+      },
+      "decision": {
+        "status": "resolved",
+        "values": {
+          "G4": "80元"
+        },
+        "proof": [
+          "G4"
+        ],
+        "literal": true,
+        "correct": true
+      }
+    },
+    {
+      "id": "colloquial",
+      "category": "语义",
+      "version": "v4",
+      "question": "2026年7月广西个人家宽啥时候算钱？",
+      "gold": [
+        "X2",
+        "G1"
+      ],
+      "primary": [
+        "X2"
+      ],
+      "expected": "resolved",
+      "rankings": {
+        "text": [
+          "N1",
+          "X2",
+          "X3"
+        ],
+        "dense": [
+          "G1",
+          "X2",
+          "N1"
+        ],
+        "rrf": [
+          "N1",
+          "X2",
+          "G1"
+        ],
+        "graph": [
+          "N1",
+          "X2",
+          "G1"
+        ],
+        "ontology": [
+          "X2",
+          "G1"
+        ]
+      },
+      "controlled": {
+        "text": false,
+        "dense": true,
+        "rrf": true,
+        "graph": true,
+        "ontology": true
+      },
+      "decision": {
+        "status": "resolved",
+        "values": {
+          "X2": "激活次日"
+        },
+        "proof": [
+          "G1",
+          "X2"
+        ],
+        "literal": true,
+        "correct": true
+      }
+    },
+    {
+      "id": "object",
+      "category": "对象",
+      "version": "v4",
+      "question": "2026年6月1日广西企业客户家庭宽带起费时间？",
+      "gold": [
+        "G2"
+      ],
+      "primary": [
+        "G2"
+      ],
+      "expected": "resolved",
+      "rankings": {
+        "text": [
+          "X2",
+          "G2",
+          "X3"
+        ],
+        "dense": [
+          "X1",
+          "X3",
+          "X2"
+        ],
+        "rrf": [
+          "X2",
+          "X3",
+          "X1"
+        ],
+        "graph": [
+          "X2",
+          "X3",
+          "X1"
+        ],
+        "ontology": [
+          "G2"
+        ]
+      },
+      "controlled": {
+        "text": true,
+        "dense": false,
+        "rrf": false,
+        "graph": false,
+        "ontology": true
+      },
+      "decision": {
+        "status": "resolved",
+        "values": {
+          "G2": "签收次日"
+        },
+        "proof": [
+          "G2"
+        ],
+        "literal": true,
+        "correct": true
+      }
+    },
+    {
+      "id": "service",
+      "category": "对象",
+      "version": "v4",
+      "question": "2026年6月1日广西企业专线企业客户起费时间？",
+      "gold": [
+        "X5",
+        "G5"
+      ],
+      "primary": [
+        "X5"
+      ],
+      "expected": "resolved",
+      "rankings": {
+        "text": [
+          "X5",
+          "G5",
+          "X2"
+        ],
+        "dense": [
+          "X5",
+          "X3",
+          "X2"
+        ],
+        "rrf": [
+          "X5",
+          "G5",
+          "X2"
+        ],
+        "graph": [
+          "X5",
+          "G5",
+          "X2"
+        ],
+        "ontology": [
+          "X5",
+          "G5"
+        ]
+      },
+      "controlled": {
+        "text": true,
+        "dense": false,
+        "rrf": true,
+        "graph": true,
+        "ontology": true
+      },
+      "decision": {
+        "status": "resolved",
+        "values": {
+          "X5": "验收次月首日"
+        },
+        "proof": [
+          "G5",
+          "X5"
+        ],
+        "literal": true,
+        "correct": true
+      }
+    },
+    {
+      "id": "unknown-region",
+      "category": "歧义",
+      "version": "v4",
+      "question": "2026年7月1日个人家宽起费时间？",
+      "gold": [
+        "G1",
+        "D1",
+        "X2"
+      ],
+      "primary": [
+        "G1",
+        "D1",
+        "X2"
+      ],
+      "expected": "clarify",
+      "rankings": {
+        "text": [
+          "N2",
+          "X2",
+          "G1"
+        ],
+        "dense": [
+          "G1",
+          "X2",
+          "D1"
+        ],
+        "rrf": [
+          "G1",
+          "X2",
+          "N2"
+        ],
+        "graph": [
+          "G1",
+          "X2",
+          "N2"
+        ],
+        "ontology": [
+          "G1",
+          "D1",
+          "X2"
+        ]
+      },
+      "controlled": {
+        "text": false,
+        "dense": true,
+        "rrf": false,
+        "graph": false,
+        "ontology": true
+      },
+      "decision": {
+        "status": "clarify",
+        "values": {
+          "G1": "竣工当日",
+          "D1": "签约次日",
+          "X2": "激活次日"
+        },
+        "proof": [
+          "D1",
+          "G1",
+          "X2"
+        ],
+        "literal": true,
+        "correct": true
+      }
+    },
+    {
+      "id": "unknown-client",
+      "category": "歧义",
+      "version": "v4",
+      "question": "2026年7月1日广西家庭宽带起费时间？",
+      "gold": [
+        "X2",
+        "G1",
+        "G2"
+      ],
+      "primary": [
+        "X2",
+        "G2"
+      ],
+      "expected": "clarify",
+      "rankings": {
+        "text": [
+          "X2",
+          "N1",
+          "X1"
+        ],
+        "dense": [
+          "N1",
+          "X2",
+          "X1"
+        ],
+        "rrf": [
+          "X2",
+          "N1",
+          "X1"
+        ],
+        "graph": [
+          "X2",
+          "N1",
+          "X1"
+        ],
+        "ontology": [
+          "X2",
+          "G1",
+          "G2"
+        ]
+      },
+      "controlled": {
+        "text": false,
+        "dense": false,
+        "rrf": false,
+        "graph": false,
+        "ontology": true
+      },
+      "decision": {
+        "status": "clarify",
+        "values": {
+          "X2": "激活次日",
+          "G2": "签收次日"
+        },
+        "proof": [
+          "G1",
+          "G2",
+          "X2"
+        ],
+        "literal": true,
+        "correct": true
+      }
+    },
+    {
+      "id": "multiple",
+      "category": "歧义",
+      "version": "v4",
+      "question": "2026年7月1日广西和广东个人家宽起费时间分别是什么？",
+      "gold": [
+        "X2",
+        "G1",
+        "D1"
+      ],
+      "primary": [
+        "X2",
+        "D1"
+      ],
+      "expected": "resolved",
+      "rankings": {
+        "text": [
+          "N2",
+          "G1",
+          "X2"
+        ],
+        "dense": [
+          "G1",
+          "X2",
+          "X1"
+        ],
+        "rrf": [
+          "G1",
+          "N2",
+          "X2"
+        ],
+        "graph": [
+          "G1",
+          "N2",
+          "X2"
+        ],
+        "ontology": [
+          "D1",
+          "G1",
+          "X2"
+        ]
+      },
+      "controlled": {
+        "text": false,
+        "dense": false,
+        "rrf": false,
+        "graph": false,
+        "ontology": true
+      },
+      "decision": {
+        "status": "resolved",
+        "values": {
+          "D1": "签约次日",
+          "X2": "激活次日"
+        },
+        "proof": [
+          "D1",
+          "G1",
+          "X2"
+        ],
+        "literal": true,
+        "correct": true
+      }
+    },
+    {
+      "id": "no-evidence",
+      "category": "缺证",
+      "version": "v4",
+      "question": "2023年广西个人家宽起费时间？",
+      "gold": [],
+      "primary": [],
+      "expected": "unsupported",
+      "rankings": {
+        "text": [
+          "N1",
+          "N2",
+          "G1"
+        ],
+        "dense": [
+          "G1",
+          "N1",
+          "X1"
+        ],
+        "rrf": [
+          "N1",
+          "G1",
+          "N2"
+        ],
+        "graph": [
+          "N1",
+          "G1",
+          "N2"
+        ],
+        "ontology": []
+      },
+      "controlled": {},
+      "decision": {
+        "status": "unsupported",
+        "values": {},
+        "proof": [],
+        "literal": true,
+        "correct": true
+      }
+    },
+    {
+      "id": "wrong-service",
+      "category": "缺证",
+      "version": "v4",
+      "question": "2026年7月广西个人物联网套餐起费时间？",
+      "gold": [],
+      "primary": [],
+      "expected": "unsupported",
+      "rankings": {
+        "text": [
+          "X2",
+          "N1",
+          "X1"
+        ],
+        "dense": [
+          "X2",
+          "X1",
+          "N1"
+        ],
+        "rrf": [
+          "X2",
+          "X1",
+          "N1"
+        ],
+        "graph": [
+          "X2",
+          "X1",
+          "N1"
+        ],
+        "ontology": []
+      },
+      "controlled": {},
+      "decision": {
+        "status": "unsupported",
+        "values": {},
+        "proof": [],
+        "literal": true,
+        "correct": true
+      }
+    },
+    {
+      "id": "partial-date",
+      "category": "缺证",
+      "version": "v4",
+      "question": "2026年广西个人家宽起费时间？",
+      "gold": [],
+      "primary": [],
+      "expected": "clarify",
+      "rankings": {
+        "text": [
+          "N1",
+          "N2",
+          "X2"
+        ],
+        "dense": [
+          "G1",
+          "X2",
+          "N1"
+        ],
+        "rrf": [
+          "N1",
+          "G1",
+          "X2"
+        ],
+        "graph": [
+          "N1",
+          "G1",
+          "X2"
+        ],
+        "ontology": [
+          "X2",
+          "X1"
+        ]
+      },
+      "controlled": {},
+      "decision": {
+        "status": "clarify",
+        "values": {},
+        "proof": [
+          "X1",
+          "X2"
+        ],
+        "literal": true,
+        "correct": true
+      }
+    }
+  ]
+}

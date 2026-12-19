@@ -17,10 +17,16 @@ function bodyOf(t) {
 }
 function renderTurn(t) {
   if (t.answer) return renderAnswer(t);
+  if(t.materialRequest){
+    bodyOf(t).innerHTML=watching.has(t.id)?'正在核对来源和提取候选事实…':
+      '<p class="note">'+esc(t.error||'材料已保存，上次处理被中断。')+'</p><button class="tbtn" data-act="resume-material" data-t="'+t.id+'">继续原任务</button>';
+    return;
+  }
+  if (t.intake) return renderAttachmentBatch(t);
   if (t.done) {
     bodyOf(t).innerHTML = `<p class="lead">${esc(t.done.title)}</p>${
       ONTS.some(o=>o.id===t.done.owner)
-        ? `<div class="pacts">${t.done.fixedBuild ? `<button class="tbtn" data-act="browse" data-o="${t.done.owner}">查看图谱</button>` : ''}<button class="tbtn" data-act="view" data-v="ontology" data-o="${t.done.owner}">查看本体</button><button class="tbtn primary" data-act="use-ont" data-id="${t.done.owner}">用它提问</button></div>`
+        ? `<div class="pacts"><button class="tbtn" data-act="browse" data-o="${t.done.owner}">查看图谱</button><button class="tbtn" data-act="view" data-v="ontology" data-o="${t.done.owner}">本体管理</button><button class="tbtn primary" data-act="use-ont" data-id="${t.done.owner}">用它提问</button>${chatOf(t.id)?.retest?'<button class="tbtn" data-act="retest" data-id="'+t.done.owner+'" data-t="'+t.id+'">复测原问题</button>':''}</div>`
         : ''
     }${draftControls(t)}`;
   } else if (t.review) renderReview(t);
@@ -89,13 +95,13 @@ function renderBuild(t) {
       <input class="ikname" data-build="name" aria-label="本体名称" maxlength="80" value="${esc(b.name)}">
       <div class="tplseg" role="group" aria-label="构建方式">${TEMPLATES.map(x=>`<button type="button" data-act="intake-template" data-id="${x.id}" aria-pressed="${x.id===tpl}" ${(fixed&&x.id!=='telco')||busy?'disabled':''}>${I(x.id==='blank'?'spark':'tpl','s')}${esc(x.name)}${x.id===recommended?'<span class="trec">推荐</span>':''}</button>`).join('')}</div>
       <p class="iknote-s">${esc(fixed?'按所选范围从上传原文抽取概念、实例和关系。':TPL_NOTE[tpl])}</p>
-      ${!fixed?`<label class="field"><span>构建引擎</span><select data-build="mode">${options([['local','本地规则'],['native','模型自动构建（原文证据）'],...(serviceBuild?[['FAST','ontology_ai · FAST'],['DEEP','ontology_ai · DEEP']]:[])],b.mode||(modelBuild?'native':'local'))}</select></label>`:''}</section>
+      ${!fixed?`<label class="field"><span>构建引擎</span><select data-build="mode">${options([['local','本地规则'],...(!experienceMode?[['native','模型自动构建（原文证据）']]:[]),...(serviceBuild?[['FAST','ontology_ai · FAST'],['DEEP','ontology_ai · DEEP']]:[])],b.mode||(modelBuild?'native':'local'))}</select></label>`:''}</section>
     <section class="iks"><h5><i>02</i>业务范围<span>可调整</span></h5>
       <div class="chips">${scopes.length?scopes.map(([id,name])=>`<button type="button" class="schip" data-act="intake-scope" data-id="${esc(id)}" aria-pressed="${selected.includes(id)}">${I(selected.includes(id)?'check':'plus','s')}${esc(name)}</button>`).join(''):'<input class="ikname" data-build="scopeText" aria-label="业务范围" placeholder="填写希望覆盖的业务范围" value="'+esc(b.scopeText??b.name.replace(/本体$/,''))+'">'}</div></section>
     <section class="iks"><h5><i>03</i>材料<span>已收到 ${received} 份材料</span></h5><ul class="mats">${rows}</ul>
       ${fixed?'':`<details class="intake-library"><summary>从文件库选择材料</summary><fieldset class="lib-checks">${DOCS.map(d=>`<label><input type="checkbox" name="build-doc" value="${esc(d.id)}" ${b.docs.includes(d.id)?'checked':''}>${esc(d.name)}</label>`).join('')}</fieldset></details>`}</section>
     <section class="iks"><h5><i>04</i>补充说明<span>可选</span></h5><textarea class="iknote" data-build="note" rows="2" placeholder="填写业务口径或例外情况">${esc(b.note||'')}</textarea></section></div>
-    <div class="ikfoot"><span role="status" class="muted sm">${busy?'正在保存上传材料':!hasProcedure?'请上传业务处理规程':fixed?'模型将根据上传材料构建，完成后自动展示图谱':'材料已就绪'}</span>
+    <div class="ikfoot"><span role="status" class="muted sm">${busy?'正在保存上传材料':!hasProcedure?'请上传业务处理规程':fixed?'构建完成后请核对并发布':'材料已就绪'}</span>
     <button type="button" class="tbtn primary" data-act="review-build" data-t="${esc(t.id)}" ${busy||(!hasProcedure&&(fixed||!b.note?.trim()))||(scopes.length&&!selected.length)?'disabled':''}>${I('play','s')}${fixed?'开始构建':'抽取并核对'}</button></div></div>`;
 }
 
@@ -117,9 +123,9 @@ ACTIONS['intake-remove']=b=>{
 function activateBuild(t) {
   const c=chatOf(t.id);
   if (!c || c.scope!==t.ds || c.turns.at(-1)!==t || !DATASETS[t.done.owner]) return;
-  c.scope=t.done.owner;c.references=[];
+  c.scope=t.done.owner;c.references=[];c.autoScope=false;
   if(c===curChat()){
-    STATE.scope=c.scope;STATE.attachMode='merge';
+    STATE.scope=c.scope;
     setAgent(null);syncCanvas(c);refreshScopeLabels();renderTop();
   }
   return storeChat(c);
@@ -128,7 +134,8 @@ const watching = new Set();
 async function watchBuild(t, onAccepted) {
   if (watching.has(t.id)) return;
   watching.add(t.id);
-  const req = t.serviceRequest;
+  renderBuildStatus();
+  const req = {...t.serviceRequest,chat:chatOf(t.id).id,turn:t.id};
   try {
     bodyOf(t).textContent = '正在提交构建任务…';
     if(req.mode==='native'){
@@ -142,14 +149,12 @@ async function watchBuild(t, onAccepted) {
         if (state.background) {
           bodyOf(t).insertAdjacentHTML('beforeend', `<div class="pacts"><button class="tbtn" data-act="view" data-v="ontology" data-o="${esc(state.ontology.id)}">查看已核验版本</button></div>`);
         }
+        if(await receiveJob(t,state)) return;
         if(state.status==='COMPLETED' && !state.background){
           const o=state.ontology;
           t.done={owner:o.id,fixedBuild:state.fixedBuild || req.preset==='broadband',title:(state.fallbackReason?'模型网关访问失败 · ':'')+(state.fixedBuild?'已使用家庭宽带模板 · ':'')+o.name+' v'+o.version+(state.reused?' · 已使用相同材料的已核验版本 · ':' 已发布 · ')+state.chunks+' 个原文片段、'+o.concepts+' 个概念、'+o.instances+' 个实例、'+o.relations+' 条关系'};
           delete t.serviceRequest; delete t.build;
           await storeChat(chatOf(t.id)); await refresh(); await activateBuild(t);renderTurn(t); calculateRuns(); renderSide();
-          if(t.done.fixedBuild && curChat()===chatOf(t.id) && STATE.view==='chat' && curChat().turns.at(-1)===t){
-            showDS(o.id); scene({all:'base',camera:'fit'}); renderInspector();
-          }
           return;
         }
         if(state.status==='FAILED'){
@@ -171,27 +176,8 @@ async function watchBuild(t, onAccepted) {
       const s = await api('service-status', { token: req.requestId });
       if (!bodyOf(t)) return;
       bodyOf(t).textContent = 'ontology_ai · ' + s.stage + ' · ' + s.progress + '%';
-      if (s.objects) {
-        await preview(t, {
-          name: req.name,
-          template: req.template,
-          docs: req.docs,
-          note: req.note,
-          serviceJob: req.requestId,
-        });
-        t.review.detail +=
-          ' ontology_ai 返回 ' +
-          s.objects.length +
-          ' 个对象和 ' +
-          s.links +
-          ' 条概念关系。对象包括 ' +
-          s.objects.slice(0, 12).join('、') +
-          '。';
-        delete t.serviceRequest;
-        renderReview(t);
-        await storeChat(chatOf(t.id));
-        break;
-      }
+      if(await receiveJob(t,s)) return;
+      if(s.objects) throw Error('旧版任务未绑定核对记录，请重新构建');
       if (['FAILED', 'EXPIRED', 'CANCELLED', 'COMPLETED_NO_RESULT'].includes(s.status)) {
         delete t.serviceRequest;
         t.error = s.error || s.status;
@@ -220,55 +206,81 @@ async function watchBuild(t, onAccepted) {
       '">重新连接</button>';
   } finally {
     watching.delete(t.id);
+    const c=chatOf(t.id);
+    if(c&&!t.serviceRequest&&(curChat()!==c||STATE.view!=='chat')){
+      c.unread=true;
+      await storeChat(c).catch(showError);
+    }
+    renderBuildStatus();renderSide();
   }
 }
 ACTIONS['resume-service'] = (b) => watchBuild(turnFor(b));
 function renderReview(t) {
   const r = t.review;
+  if(r.api==='material'){
+    bodyOf(t).innerHTML=`<p class="note">此提案来自旧版工作台，请按原材料重新核对后发布。</p>
+      <button class="tbtn" data-act="renew-material" data-t="${t.id}">重新生成提案</button>
+      <button class="tbtn" data-act="discard-turn" data-t="${t.id}">放弃</button>`;
+    return;
+  }
   bodyOf(t).innerHTML = `<div class="intake"><p class="lead">${esc(r.title)}</p><p class="muted sm">${esc(
     r.detail
   )}</p>
-    ${
-      r.facts?.length
-        ? `<div class="lib-checks">${r.facts
-            .map(
-              (f, i) =>
-                `<label><input name="fact" type="checkbox" value="${i}" ${
-                  r.selected.includes(i) ? 'checked' : ''
-                }><span>${esc(f.a)}${f.label?' —'+esc(f.label)+'→ '+esc(f.b):' · '+esc(f.aType)}<small class="muted"> · ${esc(
-                  chunkTitle(f.chunk)
-                )}${f.quote?' · '+esc(f.quote):''}</small></span></label>`
-            )
-            .join('')}</div>`
-        : ''
-    }
+    ${t.method?'<div class="kn-box">核对方法 v'+t.agentVersion+' · '+esc(methodDescription(t.method))+'</div>':''}
+    ${r.docs?reviewSources(r):''}
+    ${reviewFacts(r)}
+    ${r.api==='review-decision'?'<label class="field"><span>暂缓原因（可选）</span><input name="review-reason" maxlength="300"></label>':''}
     ${r.choices?.length>1?`<label class="field"><span>匹配到多个节点</span><select name="rename-target">${options([['','请选择节点'],...r.choices.map(c=>[c.node,c.label])],r.payload.node||'')}</select></label>`:''}
     <div class="pacts">${r.payload.owner?`<button class="tbtn" data-act="apply-private" data-t="${t.id}">仅在本次对话使用</button>`:''}<button class="tbtn primary" data-act="commit-turn" data-t="${t.id}">确认${
-    r.payload.owner ? '保存新版本' : '构建'
+    r.api==='review-decision'?'发布':'保存新版本'
   }</button>${
-    r.api === 'material' && !r.payload.owner
+    r.api === 'review-decision'
       ? '<button class="tbtn" data-act="trial-turn" data-t="' + t.id + '">试问草案</button>'
       : ''
-  }<button class="tbtn ghost" data-act="discard-turn" data-t="${t.id}">放弃</button></div></div>`;
+  }${r.api==='review-decision'?`<button class="tbtn" data-act="defer-build" data-t="${t.id}">暂缓</button>
+    <button class="tbtn" data-act="publish-part" data-t="${t.id}" ${!r.selected.length||r.selected.length===r.facts.length?'hidden':''}>发布选中项并暂缓其余</button>`:''}<button class="tbtn ghost" data-act="discard-turn" data-t="${t.id}">放弃</button></div></div>`;
 }
+ACTIONS['renew-material']=b=>lockedButton(b,async()=>{
+  const t=turnFor(b);
+  const {owner,docs,name,note,template,serviceJob}=t.review.payload;
+  if(serviceJob)throw Error('旧版上游结果需从文件库重新构建');
+  try {await preview(t,{owner,docs,name,note,template,version:ONTS.find(o=>o.id===owner)?.version});}
+  catch(e){renderTurn(t);throw e;}
+});
 async function preview(t, payload) {
   const chat=chatOf(t.id), previous=draftFor(chat,payload.owner)?.id || null;
-  bodyOf(t).textContent='正在从材料中提取候选事实…';
-  const { facts, proposal, source } = await api('material', { ...payload, chat:chat.id, previous, preview: true });
-  t.review = {
-    api: 'material',
-    payload:proposal?{...payload,proposal,previous}:payload,
-    previous,
-    facts,
-    selected: facts.map((f, i) => i),
-    title: payload.owner ? '核对本体更新提案' : '核对「' + payload.name + '」的构建结果',
-    detail: (source==='unconfigured'?'未配置模型，已用本地规则提取。':source==='gateway-failed'?'模型网关访问失败，相关片段已用本地规则提取。':'')+`将关联 ${payload.docs.length} 份材料。抽取到 ${facts.length} 条候选事实，可逐项选择。已关联的原文均可检索。`,
-  };
-  renderTurn(t);
-  await storeChat(chatOf(t.id));
+  t.materialRequest={...payload,chat:chat.id,turn:t.id,previous,preview:true,requestId:t.id};
+  return runMaterial(t);
 }
-async function textDoc(text, name) {
-  return uploadFile(new File([text], name + '.txt', { type: 'text/plain' }));
+async function runMaterial(t){
+  if(watching.has(t.id))return;
+  const chat=chatOf(t.id);
+  watching.add(t.id);
+  delete t.error;
+  renderTurn(t);renderSide();renderBuildStatus();
+  try{
+    await storeChat(chat);
+    const detail=await api('material',t.materialRequest);
+    if(!chatOf(t.id))return;
+    delete t.materialRequest;
+    await receiveBuild(t,detail);
+  }catch(e){
+    if(!chatOf(t.id))return;
+    if(e.status===400||e.status===409)delete t.materialRequest;
+    t.error=e.message;
+    throw e;
+  }finally{
+    watching.delete(t.id);
+    if(chatOf(t.id)){
+      if(chat!==curChat()||STATE.view!=='chat')chat.unread=true;
+      renderTurn(t);renderSide();renderBuildStatus();
+      await storeChat(chat).catch(showError);
+    }
+  }
+}
+ACTIONS['resume-material']=b=>runMaterial(turnFor(b));
+async function textDoc(text, name,project=curChat()?.project) {
+  return uploadFile(new File([text], name + '.txt', { type: 'text/plain' }),project?[project]:[]);
 }
 async function submitText(raw, o = {}) {
   const submittedAt = Date.now();
@@ -282,31 +294,43 @@ async function submitText(raw, o = {}) {
           text = text.replaceAll('@' + ont.name, '').trim();
         }
       }
-    const file = STATE.attach,
-      c = curChat();
+    if(!STATE.attach && /(?:创建|新建|定制|固化为|整理成|沉淀为).{0,100}(?:助手|agent)/i.test(text)){
+      return methodStudio(null,/刚才|这次|对话/.test(text)?'history':'',text);
+    }
+    if(STATE.attach)return await sendAttachments(text,o.agent||STATE.agent);
+    const c = curChat();
+    const subject = STATE.panel && graphSubject();
+    if (subject?.node && !STATE.agent && chatScopes().some(id=>chatDataset(c,id) === subject.owner)) {
+      text = text.replace(/^(?:它|该节点|这个节点|这个实例|这个概念)/, () => subject.name);
+    }
     const intent=detectIntent(text);
-    const build=!c.scope || intent==='build' || (file && STATE.attachMode==='new');
-    const id=o.agent || STATE.agent || (build ? 'build' : file ? 'update' : intent || 'qa');
+    const build=!c.scope || intent==='build';
+    const id=o.agent || STATE.agent || (build ? 'build' : intent || 'qa');
     const a = AGENT(id);
     if (!a || a.enabled === false) throw Error('该 Agent 已停用');
     const kind = agentBase(id);
     if (kind !== 'qa' && a.perm === '只读') throw Error('该 Agent 的权限为只读');
     setAgent(null);
-    if (kind === 'qa' && !file) return ask(text, { agent: id, via: o.via });
-    if (kind === 'qa' && file) throw Error('请使用构建或更新 Agent 添加材料');
+    if (kind === 'qa') return ask(text, { agent: id, via: o.via });
+    if (smartScope() && kind === 'update') {
+      $('#q').value = text; autosize(); setAgent(id);
+      scopeMenu($('#composer [data-act=scope]'));
+      return toast('请选择要修改的本体，确认后再发送');
+    }
+    c.autoScope = false;
+    refreshScopeLabels(); renderTop();
     const owner = c.scope,
       version = ONTS.find((x) => x.id === owner)?.version;
-    const t = addTurn(text || file?.name || '新建本体', kind, { agent: id, via: o.via });
+    const t = addTurn(text || '新建本体', kind, { agent: id, via: o.via });
     t.when = new Date().toLocaleDateString();
     STATE.attach = null;
     renderAttach();
     try {
-      const keys = file ? [await uploadFile(file.file,c.project?[c.project]:[])] : [];
-      if (file) await refresh();
-      let edit = file ? null : explicitEdit(text);
-      let rename = file ? null : parseNodeRename(text);
+      const keys = [];
+      let edit = explicitEdit(text);
+      let rename = parseNodeRename(text);
       let editNotice='';
-      if(kind==='update' && !file){
+      if(kind==='update'){
         const op=edit?.operation==='property' && !/^(节点)?(名称|名字)$/.test(edit.key)?'property':
           (rename || isRename(text))?'rename':null;
         if(op){
@@ -324,7 +348,7 @@ async function submitText(raw, o = {}) {
       }
       if (kind === 'build') {
         t.build = {
-          name: guessName(text || file?.name || ''),
+          name: guessName(text || ''),
           template: recommendTemplate(text),
           note: '',
           docs: keys,
@@ -336,7 +360,7 @@ async function submitText(raw, o = {}) {
           t.build.intakeReadyAt = submittedAt + 3000;
         }
         renderBuild(t);
-      } else if (!file && rename && (!edit || /^(节点)?(名称|名字)$/.test(edit.key))) {
+      } else if (rename && (!edit || /^(节点)?(名称|名字)$/.test(edit.key))) {
         t.review=renameReview(text,owner,version,c,rename);t.review.detail=editNotice+t.review.detail;t.review.previous=draftFor(c,owner)?.id;
         renderReview(t);
       } else if (edit) {
@@ -352,13 +376,11 @@ async function submitText(raw, o = {}) {
         throw Error(
           '请使用“删除实例「名称」”“移除关系：起点 → 关系 → 终点”“合并「别名」到「名称」”或“设置「实例」的属性名为值”'
         );
-      } else if (!file && isRename(text)) {
+      } else if (isRename(text)) {
         throw Error('请注明原名称和新名称，例如“把概念「设备」改名为「设施」”。');
-      } else if (keys.length || text.replace(/^(?:补充|新增|添加|更新|修改)(?:当前)?本体$/, '').length > 3) {
-        if (!keys.length) {
-          keys.push(await textDoc(text, '对话补充'));
-          await refresh();
-        }
+      } else if (text.replace(/^(?:补充|新增|添加|更新|修改)(?:当前)?本体$/, '').length > 3) {
+        keys.push(await textDoc(text.replace(/^(?:补充|新增|添加|更正|修正|更新)[：:]\s*/,''), '对话补充',c.project));
+        await refresh();
         await preview(t, { owner, version, docs: keys });
       } else {
         t.error = '请上传材料，或输入“补充：环节依赖系统”“把「原名称」改名为「新名称」”。';
@@ -406,7 +428,7 @@ ACTIONS['review-build'] = (b) =>
     }
     if(note) {
       if(draft.supplement?.note!==note || !docById(draft.supplement?.id)) {
-        draft.supplement={note,id:await textDoc(note,'构建补充说明')};
+        draft.supplement={note,id:await textDoc(note,'构建补充说明',chatOf(t.id).project)};
       }
       if(!docs.includes(draft.supplement.id)) docs.push(draft.supplement.id);
     }
@@ -428,35 +450,15 @@ ACTIONS['commit-turn'] = (b) =>
   lockedButton(b, async () => {
     const t = turnFor(b),
       r = t.review;
-    if(r.payload.owner)return applyChatChange(t,'publish');
-    const info = await api(r.api, { ...r.payload, selected: r.selected, requestId: t.id });
-    t.done = {
-      owner: info.id,
-      title:
-        info.name +
-        ' v' +
-        info.version +
-        ' 已保存 · ' +
-        info.instances +
-        ' 个实例、' +
-        info.relations +
-        ' 条关系',
-    };
-    delete t.review;
-    delete t.build;
-    await storeChat(chatOf(t.id));
-    await refresh();
-    await activateBuild(t);
-    renderTurn(t);
-    calculateRuns();
-    renderSide();
-    renderTop();
+    if(r.api==='review-decision')return publishBuild(t);
+    return applyChatChange(t,'publish');
   });
 for(const [action,mode] of [['apply-private','local'],['publish-private','publish-draft'],['exit-private','discard']]){
   ACTIONS[action]=b=>lockedButton(b,()=>applyChatChange(turnFor(b),mode));
 }
 ACTIONS['discard-turn'] = async (b) => {
   const t = turnFor(b);
+  if(t.review.api==='review-decision')await api('review-decision',reviewRequest(t.review,'discard'));
   delete t.review;
   delete t.build;
   t.done = { title: '已放弃本次提案' };
@@ -473,12 +475,15 @@ ACTIONS['trial-turn'] = (b) => {
     e.preventDefault();
     try {
       const r = await api('trial', {
-        ...t.review.payload,
+        proposal:t.review.payload.proposal, revision:t.review.payload.revision,
         selected: t.review.selected,
         question: e.target.elements.q.value,
       });
-      $('#trial-result').textContent =
-        r.results.map((x) => x.labels.join(' → ') + ' ' + x.excerpt).join('\n') || '未找到相关依据';
+      const format=a=>[...(a.sections||[]).map(s=>s.text),...a.results.map(x=>(x.labels||[]).join(' → ')+' '+x.excerpt)].join('\n')||a.summary||'未找到相关依据';
+      const owner=t.review.payload.owner;
+      const live=owner&&await api('query',{question:e.target.elements.q.value,scopes:[owner],trialMethod:{format:'brief'}});
+      const output=$('#trial-result');
+      if(output)output.textContent=(live?'正式版 v'+live.versions[owner]+'\n'+format(live)+'\n\n':'')+'候选版\n'+format(r);
     } catch (err) {
       showError(err);
     }
@@ -504,9 +509,11 @@ document.addEventListener('change', async (e) => {
     if(el.name==='rename-target'){
       const n=t.review.choices.find(x=>x.node===el.value);
       Object.assign(t.review.payload,{node:n?.node,layer:n?.layer,old:n?.old||t.review.payload.old});
-    }else if (el.name === 'fact')
+    }else if (el.name === 'fact'){
       t.review.selected = $$('input[name=fact]:checked', article).map((x) => Number(x.value));
-    else if (el.name === 'build-doc'){
+      const part=$('[data-act=publish-part]',article);
+      if(part)part.hidden=!t.review.selected.length||t.review.selected.length===t.review.facts.length;
+    }else if (el.name === 'build-doc'){
       t.build.docs = el.checked?[...new Set([...t.build.docs,el.value])]:t.build.docs.filter(id=>id!==el.value);
       renderBuild(t);
       $('.intake-library',article).open=true;
@@ -530,20 +537,13 @@ document.addEventListener('change', async (e) => {
   }
 });
 async function commitSchema(form) {
-  const id = STATE.ontSel,
-    draft = workingSchema(id);
+  const id=STATE.ontSel, request=modelRequest(modelState(id));
   try {
     await lockedButton(form.querySelector('[type=submit]'), async () => {
       await api('version', {
-        owner: id,
-        version: draft.baseVersion,
-        operation: 'schema',
-        concepts: draft.concepts,
-        schema: draft.schema,
-        note: form.elements.note.value,
-        diff: schemaDiff(id),
+        ...request, note:form.elements.note.value
       });
-      drafts.delete(id);
+      endDraft(id);
       await refresh();
       $('#dlg').close();
       STATE.ontTab = 'versions';
@@ -555,6 +555,7 @@ async function commitSchema(form) {
   }
 }
 function confirmVersion(owner, operation, extra, title, detail) {
+  if (drafts.has(owner)) return toast('请先保存或放弃该本体的建模草稿');
   const version = ONTS.find((o) => o.id === owner).version;
   modal(
     title,
@@ -625,7 +626,7 @@ ACTIONS['inspect-field'] = (b) => {
 ACTIONS['automatic-upload']=async()=>{
   const data=await api('catalog');
   if(!data.modelBuild){
-    modal('选择构建方式','<p>当前没有配置模型。可以用本地规则从文件中提取关系并核对原文，或在 <code>config/model.local.json</code> 配置模型后再试。</p><div class="pacts"><button class="tbtn primary" id="local-intake">用本地规则新建</button></div>');
+    modal('选择构建方式',experienceMode?'<p>根据原文抽取条款、对象和关系，核对后再发布。体验库只使用本地规则。</p><button class="tbtn primary" id="local-intake">用本地规则新建</button>':'<p>当前没有配置模型。可以用本地规则从文件中提取关系并核对原文，或在 <code>config/model.local.json</code> 配置模型后再试。</p><div class="pacts"><button class="tbtn primary" id="local-intake">用本地规则新建</button></div>');
     $('#local-intake').onclick=()=>{
       $('#dlg').close();newChat(null,{mode:'build'});
       const t=addTurn('用本地规则新建本体','build',{agent:'build'});

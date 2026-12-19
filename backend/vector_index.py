@@ -16,7 +16,7 @@ from types import SimpleNamespace
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
-from . import store
+from . import compat, store
 from .knowknow_engine.blocks import embed_input
 
 
@@ -26,7 +26,7 @@ class VectorError(ValueError):
 
 def config():
     base = json.loads((store.ROOT / 'config/vector.json').read_text())
-    custom = Path(os.environ.get('KNOWKNOW_VECTOR_CONFIG', store.ROOT / 'config/vector.local.json'))
+    custom = Path(compat.setting('VECTOR_CONFIG', store.ROOT / 'config/vector.local.json'))
     if custom.is_file():
         try:
             cfg = dict(base, **json.loads(custom.read_text()))
@@ -109,9 +109,8 @@ def encode(texts, cfg):
                 raise VectorError('本机缺少向量模型，请检查 model_dir')
             default_python = Path.home() / 'miniconda3/bin/python3'
             python = cfg['python'] or (str(default_python) if default_python.exists() else sys.executable)
-            engine = store.ROOT.parent / 'knowknow-local-dev/knowknow-knowledge-engineering/embed'
             env = dict(os.environ, PYTHONDONTWRITEBYTECODE='1', HF_HUB_OFFLINE='1',
-                       PYTHONPATH=os.pathsep.join(map(str, [store.ROOT/'data/embedding-runtime', engine])))
+                       PYTHONPATH=str(store.ROOT/'data/embedding-runtime'))
             command=[python,str(store.ROOT/'backend/vector_worker.py'),str(folder)]
             vectors=_local.encode(command,env,(python,space(cfg)),texts,batch)
         elif cfg['provider'] == 'http':
@@ -176,7 +175,7 @@ def question_vector(question, settings):
     return encode([question], json.loads(settings))[0]
 
 
-def search(db, docs, question, cfg):
+def search(db, docs, question, cfg, *, manifest=None):
     if cfg.get('error'):
         raise VectorError(cfg['error'])
     scores = {}
@@ -185,7 +184,10 @@ def search(db, docs, question, cfg):
     vector = None
     # Each lookup uses the (doc, space) index and only reads the selected sources.
     for doc in dict.fromkeys(docs):
+        allowed = set(manifest.get(doc, [])) if manifest is not None else None
         for cid, buf in db.execute('SELECT chunk,vector FROM chunk_vectors WHERE doc=? AND space=?', (doc,space(cfg))):
+            if allowed is not None and cid not in allowed:
+                continue
             if vector is None:
                 vector = question_vector(question, store.dumps(cfg))
             values = array('f')

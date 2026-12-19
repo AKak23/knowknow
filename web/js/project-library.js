@@ -26,7 +26,7 @@ function projectKnowledge() {
     const key=JSON.stringify([project.id,docs.map(d=>[d.id,d.index])]);
     if(vectorSearch?.key!==key){
       const panel=document.createElement('div');
-      panel.innerHTML=`<form id="vector-search-form"><label class="field"><span>项目检索调试</span><input name="question" required placeholder="输入与原文含义接近的问题"></label><label class="field search-count"><span>返回条数</span><input type="number" name="limit" min="1" max="30" value="8"></label><button class="tbtn primary" ${chunks?'':'disabled'}>检索</button></form><div id="vector-matches" aria-live="polite"></div>`;
+      panel.innerHTML=`<form id="vector-search-form"><label class="field"><span>项目检索调试（含未发布材料）</span><input name="question" required placeholder="输入与原文含义接近的问题"></label><label class="field search-count"><span>返回条数</span><input type="number" name="limit" min="1" max="30" value="8"></label><button class="tbtn primary" ${chunks?'':'disabled'}>检索</button></form><div id="vector-matches" aria-live="polite"></div>`;
       vectorSearch={key,panel};
     }
     $('.vector-pane').append(vectorSearch.panel);
@@ -55,7 +55,22 @@ function editWiki(id) {
 async function openFullText(b) {
   const d=docById(b.dataset.id);
   const {pages}=await api('document-text/'+encodeURIComponent(d.id));
-  modal(esc(d.name),`<article class="wiki-article document-reader">${pages.length?pages.map((page,i)=>`<small>第 ${i+1} 页</small><p>${esc(page)}</p>`).join(''):'<p class="muted">此历史样例仅保留以下片段。</p>'+d.chunks.map(c=>`<p>${esc(c.text||c.quote||'')}</p>`).join('')}</article>`);
+  const target=d.chunks.find(c=>c.id===b.dataset.c);
+  const quote=target?.quote||target?.text;
+  const body=pages.length?pages:d.chunks.map(c=>c.text||c.quote||'');
+  const selected=target?(pages.length?target.page-1:d.chunks.indexOf(target)):-1;
+  let found=false;
+  const rendered=body.map((text,i)=>{
+    const pos=i===selected&&quote?text.indexOf(quote):-1;
+    if(pos!==-1)found=true;
+    const marked=pos<0?esc(text):esc(text.slice(0,pos))+'<mark>'+esc(quote)+'</mark>'+esc(text.slice(pos+quote.length));
+    return `<small ${i===selected?'id="page-focus"':''}>第 ${i+1} ${pages.length?'页':'段'}</small><p>${marked}</p>`;
+  }).join('');
+  modal(esc(d.name),`<article class="wiki-article document-reader">
+    ${pages.length?'':'<p>历史样例仅保存摘录。</p>'}
+    ${quote&&!found?'<p class="note">已定位到来源页，原文排版不同，请按片段核对。'+esc(quote)+'</p>':''}
+    ${rendered}</article>`);
+  ($('#dlg mark')||$('#page-focus'))?.scrollIntoView({block:'center'});
 }
 document.addEventListener('submit',async e=>{
   const form=e.target;
@@ -71,7 +86,7 @@ document.addEventListener('submit',async e=>{
     } else {
       const docs=projectFiles(), out=form.nextElementSibling;
       out.textContent='检索中…';
-      const data=await api('project-search',{project:library.project,question:form.elements.question.value,limit:Number(form.elements.limit.value)});
+      const data=await api('project-search',{inspectLibrary:true,project:library.project,question:form.elements.question.value,limit:Number(form.elements.limit.value)});
       const chunks=new Map(docs.flatMap(d=>d.chunks.map(c=>[c.id,[d,c]])));
       const group=(label,items)=>`<section><h4>${label} · ${items.length}</h4>${items.map(r=>{
         const [d,c]=chunks.get(r.id);

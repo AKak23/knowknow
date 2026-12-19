@@ -1,156 +1,246 @@
-const drafts = new Map();
+'use strict';
 
-function workingSchema(id) {return drafts.get(id) || DATASETS[id];}
+// One workspace per ontology. Only the reviewed operations are sent for publication.
+// Both canvas and catalog read the server's projection of the same draft.
+const drafts = new Map(), modelSessions = new Map();
+const objectKey = () => 'mk_' + uid().replaceAll('-', '');
+function modelState(id = STATE.ontSel) {
+  if (!modelSessions.has(id)) modelSessions.set(id, {
+    id, mode:'dual', plane:'concepts', selected:null, linking:null, pane:null, past:[], future:[],
+    positions:new Map(), messages:[], input:'', pending:null, expanded:false, revision:0
+  });
+  return modelSessions.get(id);
+}
+function workingSchema(id) {return drafts.get(id)?.graph || DATASETS[id];}
 function workingConcepts(id) {return workingSchema(id).concepts;}
+function schemaDiff(id) {return drafts.get(id)?.diff || [];}
 function withDraft(id,fn) {
   const draft=drafts.get(id);
-  if(!draft)return withDS(id,fn);
+  if (!draft) return withDS(id,fn);
   const published=DATASETS[id], prev=CUR_DS;
-  DATASETS[id]={...published,...draft};useDS(id);
-  try{return fn();}finally{DATASETS[id]=published;useDS(prev);}
+  DATASETS[id]=draft.graph; useDS(id);
+  try {return fn();} finally {DATASETS[id]=published;useDS(prev);}
 }
-function schemaDiff(id) {
-  const base=DATASETS[id], {concepts,schema}=workingSchema(id);
-  const names=new Map(concepts.map(n=>[n.id,n.name]));
-  const changes=[];
-  for(const n of concepts){
-    const old=base.concepts.find(c=>c.id===n.id);
-    if(!old)changes.push(['+','节点',n.name]);
-    else {
-      if(old.name!==n.name)changes.push(['~','节点',old.name+' → '+n.name]);
-      if(old.def!==n.def)changes.push(['~','概念定义',n.name+' · '+n.def]);
+function modelObject(id, owner=STATE.ontSel) {
+  const data=workingSchema(owner);
+  if (!id || !data) return null;
+  for (const layer of ['concepts','instances','schema','edges']) {
+    const item=data[layer].find(n=>n.id===id);
+    if (item) return {...item,layer};
+  }
+  return null;
+}
+const modelPlane = item => ['instances','edges'].includes(item.layer)?'instances':'concepts';
+const isLink = item => !!item?.source;
+const modelName = item => item?.name || item?.label || '';
+const modelType = item => ({concepts:'概念',instances:'实例',schema:'关系类型',edges:'实例关系'})[item.layer];
+function modelVersion(id) {return ONTS.find(o=>o.id===id).version;}
+function modelRequest(m, groups=m.past) {
+  return {operation:'model',owner:m.id,version:drafts.get(m.id)?.baseVersion ?? modelVersion(m.id),
+    steps:groups.flatMap(g=>g.ops)};
+}
+function endDraft(id) {
+  drafts.delete(id);
+  const m=modelState(id);
+  m.past=[];m.future=[];m.pending=null;m.linking=null;m.revision++;
+  m.messages=[];m.input='';m.selected=null;m.pane=null;m.local=null;
+  STATE.conceptSel=null;
+  cacheModel(m);
+}
+async function changeModel(ops, direction='add', source='manual', drop=null) {
+  const m=modelState(), id=m.id;
+  if (m.busy) throw Error('正在核对上一项编辑');
+  const past=m.past.slice(), future=m.future.slice();
+  if (direction==='undo') {
+    if (!past.length) return;
+    future.push(past.pop());
+  } else if (direction==='redo') {
+    if (!future.length) return;
+    past.push(future.pop());
+  } else {
+    past.push({ops,source,selected:ops.at(-1).id,dragPlane:drop?.plane});
+    future.length=0;
+  }
+  const body=modelRequest(m,past);
+  m.busy=true;
+  try {
+    const data=past.length ? await api('version',{...body,preview:true}) : null;
+    if (modelSessions.get(id)!==m || !DATASETS[id]) return;
+    if (data) drafts.set(id,{graph:data.graph,diff:data.diff,baseVersion:body.version});
+    else drafts.delete(id);
+    m.past=past;m.future=future;m.linking=null;m.revision++;
+    cacheModel(m);
+    if (m.pending && source!=='agent') m.messages.push({text:'草稿已变化，请重新生成修改建议。'});
+    m.pending=null;
+    const step=direction==='undo'?future.at(-1):past.at(-1);
+    const stay=step.dragPlane===m.plane && m.mode==='flat' && !m.local && modelCanvas?.m===m;
+    if (stay && drop?.point) placeLinkedNode(m,modelCanvas.graph,ops[0].id,drop.point);
+    let selected=modelObject(past.at(-1)?.selected,id);
+    if (stay && selected && modelPlane(selected)!==m.plane) selected=null;
+    m.selected=selected?.id;
+    m.local=!stay && m.mode==='flat' && selected && (isLink(selected) || m.local)?selected.id:null;
+    if (selected) m.plane=modelPlane(selected);
+    if (m.pane!=='agent' && (!stay || m.pane)) m.pane=selected?'detail':null;
+    if (source==='agent') m.messages.push({text:'已加入草稿。可以在图中继续编辑，或撤销这一步。'});
+    if (STATE.view==='ontology' && id===STATE.ontSel) {
+      STATE.conceptSel=selected?.layer==='concepts'?selected.id:null;
+      if (selected) STATE.ontTab=selected.layer==='schema'?'relations':selected.layer;
+      if ($('#dlg').open && $('#dlg [data-model-edit]')) $('#dlg').close();
+      if (stay) m.viewMatrix=modelCanvas.graph.get('group').getMatrix()?.slice() || [1,0,0,0,1,0,0,0,1];
+      renderOntologyPage();
+      if ($('.model-box').getBoundingClientRect().bottom<120) $('.model-box').scrollIntoView({block:'start'});
+      if (direction==='add') toast('已加入草稿 · 可撤销');
     }
-  }
-  for(const edge of schema){
-    const old=base.schema.find(e=>e.id===edge.id);
-    const endpoints=names.get(edge.source)+' → '+names.get(edge.target);
-    if(!old)changes.push(['+','关系',`${names.get(edge.source)} —${edge.label}→ ${names.get(edge.target)}`]);
-    else if(old.label!==edge.label)changes.push(['~','关系',`${endpoints}（${old.label} → ${edge.label}）`]);
-  }
-  return changes;
+  } finally {m.busy=false;}
 }
-function updateDraft(id,change) {
-  const {concepts,schema}=workingSchema(id);
-  drafts.set(id,{concepts,schema,baseVersion:drafts.get(id)?.baseVersion ?? ONTS.find(o=>o.id===id).version,...change});
-  if(!schemaDiff(id).length)drafts.delete(id);
+function sourcePicker(item) {
+  const ds=workingSchema(STATE.ontSel);
+  const docs=DOCS.filter(d=>ds.docs.includes(d.id) && d.chunks.length);
+  const attached=(item?.chunks||[]).filter(id=>CHUNKS[id]);
+  return `<details class="model-source"><summary>关联原文${attached.length?' · 已关联 '+attached.length+' 段':'（选填）'}</summary>
+    ${attached.map(id=>`<p class="sm muted">${esc(chunkTitle(id))}</p>`).join('')}
+    ${docs.length?`<label class="field"><span>来源文件</span><select name="doc"><option value="">选择本体中的文件</option>${options(docs.map(d=>[d.id,d.name]))}</select></label>
+    <label class="field" hidden><span>原文片段</span><select name="chunk"></select></label><p class="source-excerpt"></p>`:'<p class="muted sm">尚无关联文件。手动添加的内容会标记为人工维护。</p>'}</details>`;
 }
-function relationDialog(edgeId) {
-  const {concepts,schema}=workingSchema(STATE.ontSel);
-  const edge=schema.find(e=>e.id===edgeId);
-  const choices=concepts.map(n=>[n.id,n.name]);
-  if(!concepts.length) return toast('请先创建概念节点');
-  const source=edge?.source || STATE.conceptSel || concepts[0].id;
-  const target=edge?.target || concepts.find(n=>n.id!==source)?.id || source;
+function modelDialog(title,formId,html,build,focus,drop) {
   hideTip();
-  modal(edge?'修改关系名称':'新建关系',`<form id="relation-form" data-edge="${esc(edge?.id||'')}">
-    <div class="relation-ends"><label class="field"><span>起点节点</span><select name="source" ${edge?'disabled':''}>${options(choices,source)}</select></label>${I('right','s')}<label class="field"><span>终点节点</span><select name="target" ${edge?'disabled':''}>${options(choices,target)}</select></label></div>
-    <label class="field"><span>关系名称</span><input name="label" required maxlength="32" placeholder="例如：依赖" value="${esc(edge?.label||'')}"></label>
-    <div class="pacts"><button type="submit" class="tbtn primary">${edge?'应用修改':'添加关系'}</button><button type="button" class="tbtn ghost" data-act="dclose">取消</button></div></form>`);
-  const form=$('#relation-form');form.oninput=()=>form.elements.label.setCustomValidity('');
-  form.elements.label.focus();form.elements.label.select();
-}
-function applyRelation(form) {
-  const id=STATE.ontSel,{schema}=workingSchema(id),field=form.elements.label;
-  const label=field.value.trim(),source=form.elements.source.value,target=form.elements.target.value;
-  const edgeId=form.dataset.edge;
-  if(!label || schema.some(e=>e.id!==edgeId && e.source===source && e.target===target && e.label===label)){
-    field.setCustomValidity(label?'这两个节点之间已存在同方向的同名关系':'请输入关系名称');field.reportValidity();return;
+  modal(title,`<form id="${formId}" data-model-edit>${html}
+    <div class="pacts"><button class="tbtn primary" type="submit">加入草稿</button>
+    <button type="button" class="tbtn ghost" data-act="dclose">取消</button></div></form>`);
+  const form=$('#'+formId), f=form.elements;
+  if (f.doc) {
+    f.doc.onchange=()=>{
+      const doc=docById(f.doc.value);
+      f.chunk.closest('label').hidden=!doc;
+      f.chunk.innerHTML='<option value="">请选择原文片段</option>'+options((doc?.chunks||[]).map((c,i)=>[c.id,`${i+1} · ${chunkText(c).slice(0,48)}`]));
+      f.chunk.required=!!doc;f.chunk.onchange();
+    };
+    f.chunk.onchange=()=>$('.source-excerpt',form).textContent=f.chunk.value?chunkText(CHUNKS[f.chunk.value]):'';
   }
-  let next;
-  if(edgeId)next=schema.map(e=>e.id===edgeId?{...e,label}:e);
-  else {
-    const siblings=schema.filter(e=>e.source===source&&e.target===target || e.source===target&&e.target===source);
-    const used=new Set(siblings.map(e=>(e.curve||0)*(e.source===source?1:-1)));
-    let lane=0;
-    while(used.has(lane))lane=lane>0?-lane:48-lane;
-    next=[...schema,{id:'rel_'+uid().replaceAll('-',''),source,target,label,curve:lane,...(source===target?{loopIndex:siblings.length}:{})}];
-  }
-  updateDraft(id,{schema:next});STATE.conceptSel=null;STATE.ontTab='relations';
-  $('#dlg').close();renderOntologyPage();
+  form.onsubmit=e=>{
+    e.preventDefault();
+    lockedButton($('[type=submit]', form), async()=>{
+      const ops=build(f);
+      if (f.chunk?.value) for (const op of ops) op.chunk=f.chunk.value;
+      await changeModel(ops,'add','manual',drop);
+    }).catch(showError);
+  };
+  f[focus]?.focus(); f[focus]?.select?.();
+  return form;
 }
-
-
-function nodeDialog(id) {
-  const node=workingConcepts(STATE.ontSel).find(n=>n.id===id);
-  hideTip();
-  modal(node?'编辑概念':'新建概念节点',`<form id="node-form" data-node="${esc(id||'')}"><label class="field"><span>节点名称</span><input name="nodeName" required maxlength="80" placeholder="例如：客户订单" value="${esc(node?.name||'')}"></label>
-    ${node?'':`<label class="field"><span>节点类型</span><select name="kind">${options(Object.entries(TYPES).map(([k,t])=>[k,t.name]),'data')}</select></label>`}
-    <label class="field"><span>概念定义（选填）</span><textarea name="definition" maxlength="2000" rows="4">${esc(node?.def||'')}</textarea></label>
-    <div class="pacts"><button class="tbtn primary" type="submit">${node?'应用修改':'添加节点'}</button><button type="button" class="tbtn ghost" data-act="dclose">取消</button></div></form>`);
-  const input=$('#node-form input');input.focus();input.select();
+function linkedField(from) {
+  if (!from) return '';
+  return `<label class="field"><span>关系名称</span><input name="relation" required maxlength="32" list="linked-patterns" placeholder="例如，生成"><datalist id="linked-patterns"></datalist></label>`;
 }
-function applyNode(form) {
-  const id=STATE.ontSel, nodes=workingConcepts(id), field=form.elements.nodeName, name=field.value.trim(), nodeId=form.dataset.node;
-  if(!name || nodes.some(n=>n.id!==nodeId && n.name===name)){
-    field.setCustomValidity(name?'本体中已有同名节点':'请输入节点名称');field.reportValidity();field.oninput=()=>field.setCustomValidity('');return;
-  }
-  let selected=nodeId, next;
-  if(nodeId) next=nodes.map(n=>n.id===nodeId?{...n,name,def:form.elements.definition.value.trim()}:n);
-  else {
-    selected='concept_'+uid().replaceAll('-','');
-    const slots=[];
-    for (let row=0;row<5;row++) for(let col=0;col<5;col++){
-      const u=.05+col*.225,v=.05+row*.225;
-      const distance=Math.min(...nodes.map(n=>Math.hypot(2.8*(u-n.u),v-n.v)));
-      slots.push({u,v,distance});
+function linkedOps(op,from,f) {
+  if (!from) return [op];
+  return [op,{id:objectKey(),layer:op.layer==='concepts'?'schema':'edges',create:true,
+    source:from.id,target:op.id,label:f.relation.value}];
+}
+function linkSummary(from,to) {
+  return `<div class="model-pair"><span>${esc(from.name)}</span>${I('arrow','s')}<span class="model-destination">${esc(to)}</span></div>`;
+}
+function previewLinkedName(form,name,placeholder) {
+  const target=$('.model-destination',form);
+  name.oninput=()=>{target.textContent=name.value.trim()||placeholder;};
+}
+function nodeDialog(id,anchor,drop) {
+  const item=modelObject(id),from=modelObject(anchor);
+  const form=modelDialog(item?'编辑概念':from?'新建关联概念':'新建概念','node-form',`
+    ${from?linkSummary(from,'新概念'):''}
+    <label class="field"><span>概念名称</span><input name="nodeName" required maxlength="80" placeholder="例如，巡检记录" value="${esc(item?.name)}"></label>
+    ${linkedField(from)}
+    ${item?'':`<label class="field"><span>类型</span><select name="kind">${options(Object.entries(TYPES).map(([k,t])=>[k,t.name]),'data')}</select></label>`}
+    ${drop?'<details class="model-source"><summary>定义与属性（选填）</summary>':''}
+    <label class="field"><span>定义</span><textarea name="definition" maxlength="2000" rows="2">${esc(item?.def)}</textarea></label>
+    <label class="field"><span>属性名称</span><input name="attrs" placeholder="多个属性用顿号隔开" value="${esc(item?.attrs.join('、'))}"></label>
+    ${drop?'</details>':''}${sourcePicker(item)}`, f=>linkedOps({
+      layer:'concepts', id:id||objectKey(),create:!id,type:f.kind?.value,name:f.nodeName.value,
+      def:f.definition.value.trim(),attrs:f.attrs.value.split(/[，,、]/).map(a=>a.trim()).filter(Boolean)
+    },from,f),'nodeName',drop);
+  if (from) previewLinkedName(form,form.elements.nodeName,'新概念');
+}
+function nodeChoices(layer,owner=STATE.ontSel) {
+  const data=workingSchema(owner);
+  return data[layer].map(n=>[n.id,n.name+(layer==='instances'?' · '+(modelObject(conceptOf(n),owner)?.name||''):'')]);
+}
+function instanceDialog(id, parent, anchor, drop) {
+  const node=modelObject(id), categories=nodeChoices('concepts'), from=modelObject(anchor);
+  if (!categories.length) return toast('请先新建概念，再添加实例');
+  const kind=node?conceptOf(node):parent;
+  const props=Object.keys(node?.props||{});
+  const form=modelDialog(node?'编辑实例':from?'新建关联实例':'新建实例','instance-form',`
+    ${from?linkSummary(from,'新实例'):''}
+    <label class="field"><span>所属概念</span><select name="concept" required ${node?'disabled':''}><option value="">选择概念</option>${options(categories,kind)}</select></label>
+    <label class="field"><span>实例名称</span><input name="instanceName" required maxlength="80" placeholder="例如，12 月 13 日巡检单" value="${esc(node?.name)}"></label>
+    ${linkedField(from)}
+    ${drop?'<details class="model-source"><summary>实例属性（选填）</summary>':''}
+    <div class="relation-ends model-props"><label class="field"><span>属性名（选填）</span><input name="key" maxlength="80" list="model-keys" placeholder="负责人"><datalist id="model-keys"></datalist></label>
+    <label class="field"><span>属性值</span><input name="value" maxlength="1000" placeholder="输入属性值"></label></div>
+    ${drop?'</details>':''}${sourcePicker(node)}`,f=>{
+      const op={id:id||objectKey(),layer:'instances',create:!node,concept:f.concept.value,name:f.instanceName.value};
+      if (f.key.value || f.value.value) Object.assign(op,{key:f.key.value,value:f.value.value});
+      return linkedOps(op,from,f);
+    },kind?'instanceName':'concept',drop);
+  const f=form.elements;
+  if (from) previewLinkedName(form,f.instanceName,'新实例');
+  f.concept.onchange=()=>{
+    $('#model-keys').innerHTML=options([...new Set([...props,...(modelObject(f.concept.value)?.attrs||[])])].map(k=>[k,k]));
+    if (from) {
+      const patterns=workingSchema(STATE.ontSel).schema.filter(e=>e.source===conceptOf(from)&&e.target===f.concept.value);
+      $('#linked-patterns').innerHTML=options(patterns.map(e=>[e.label,e.label]));
     }
-    const best=slots.sort((a,b)=>b.distance-a.distance)[0];
-    const count=nodes.filter(n=>n.v>1).length;
-    const position=best.distance>.23 ? {u:best.u,v:best.v} : {u:.08+(count%4)*.27,v:1.32+Math.floor(count/4)*.36};
-    next=[...nodes,{id:selected,type:form.elements.kind.value,name,def:form.elements.definition.value.trim(),attrs:[],...position}];
-  }
-  updateDraft(id,{concepts:next});
-  STATE.conceptSel=selected;STATE.ontTab='concepts';$('#dlg').close();renderOntologyPage();
+  };
+  f.concept.onchange();
+  f.key.oninput=()=>{f.value.value=props.includes(f.key.value)?node.props[f.key.value]:'';};
+}
+function relationDialog(edgeId, sourceId, targetId, plane, drop) {
+  const m=modelState(), selected=modelObject(m.selected), edge=modelObject(edgeId);
+  const initial=edge?modelPlane(edge):plane||(selected?modelPlane(selected):m.plane);
+  const source=edge?.source||sourceId||(!isLink(selected)&&selected?.id);
+  const target=edge?.target||targetId;
+  if (!workingConcepts(m.id).length) return toast('请先新建概念');
+  const form=modelDialog(edge?'编辑关系':'新建关系','relation-form',`
+    ${drop?linkSummary(modelObject(source),modelObject(target).name):''}
+    <div ${drop?'hidden':''}>
+    <label class="field"><span>关系层</span><select name="plane" ${edge?'disabled':''}>${options([['concepts','概念之间 · 定义关系类型'],['instances','实例之间 · 记录业务事实']],initial)}</select></label>
+    <div class="relation-ends"><label class="field"><span>起点</span><select name="source" required ${edge?'disabled':''}></select></label>
+    ${I('arrow','s')}<label class="field"><span>终点</span><select name="target" required ${edge?'disabled':''}></select></label></div></div>
+    <label class="field"><span>关系名称</span><input name="label" required maxlength="32" list="model-patterns" placeholder="例如，依赖" value="${esc(edge?.label)}"><datalist id="model-patterns"></datalist></label>
+    <p class="muted sm" id="pattern-hint"></p>${sourcePicker(edge)}`,f=>[{
+      layer:f.plane.value==='instances'?'edges':'schema',id:edgeId||objectKey(),create:!edgeId,
+      source:f.source.value,target:f.target.value,label:f.label.value
+    }],'label',drop);
+  const f=form.elements;
+  const explain=()=>{
+    const a=modelObject(f.source.value),b=modelObject(f.target.value),ds=workingSchema(m.id);
+    const patterns=a && b?ds.schema.filter(e=>e.source===conceptOf(a)&&e.target===conceptOf(b)):[];
+    $('#model-patterns').innerHTML=options(patterns.map(e=>[e.label,e.label]));
+    const sync=ds.edges.filter(e=>edgeId && e.schema===edgeId).length;
+    $('#pattern-hint').textContent=f.plane.value==='instances'?
+      patterns.some(e=>e.label===f.label.value)?'将复用已有关系类型。':'匹配已有关系类型，缺少时一同加入草稿。':
+      sync?`改名会同步更新 ${sync} 条实例关系。`:'定义同类实例之间可使用的关系。';
+  };
+  f.plane.onchange=()=>{
+    const choices=nodeChoices(f.plane.value);
+    f.source.innerHTML='<option value="">选择起点</option>'+options(choices,source);
+    f.target.innerHTML='<option value="">选择终点</option>'+options(choices,target);
+    explain();
+  };
+  f.source.onchange=f.target.onchange=f.label.oninput=explain;f.plane.onchange();
+}
+function diffList(diff) {
+  return `<ul class="vdiff">${diff.map(([op,k,t])=>`<li><span class="op ${op==='+'?'opadd':'opmod'}">${esc(op)}</span><span class="pk">${esc(k)}</span>${esc(k==='来源'?t.replace(/ · ([^ ]+)$/,(_,id)=>' · '+chunkTitle(id)):t)}</li>`).join('')}</ul>`;
 }
 function versionDialog() {
   const id=STATE.ontSel, diff=schemaDiff(id);
   if(!diff.length)return;
-  const v=ONTS.find(o=>o.id===id).version+1;
-  modal(`保存为新版本 v${v}`,`<form id="version-form"><p class="muted sm">${esc(ontNameOf(id))} · ${diff.length} 项变更</p><ul class="vdiff">${diff.map(([op,k,t])=>`<li><span class="op ${op==='+'?'opadd':'opmod'}">${op}</span><span class="pk">${k}</span>${esc(t)}</li>`).join('')}</ul><label class="field"><span>版本说明（选填）</span><input name="note" maxlength="80" placeholder="例如：补充订单概念并统一节点名称"></label><div class="pacts"><button class="tbtn primary" type="submit">保存 v${v}</button><button type="button" class="tbtn ghost" data-act="dclose">继续编辑</button></div></form>`);
+  const v=drafts.get(id).baseVersion+1;
+  modal(`保存为新版本 v${v}`,`<form id="version-form"><p class="muted sm">${esc(ontNameOf(id))} · ${diff.length} 项变更</p>${diffList(diff)}<label class="field"><span>版本说明（选填）</span><input name="note" maxlength="80" placeholder="例如，补充设备巡检记录"></label><div class="pacts"><button class="tbtn primary" type="submit">保存 v${v}</button><button type="button" class="tbtn ghost" data-act="dclose">继续编辑</button></div></form>`);
+  $('#version-form').onsubmit=e=>{e.preventDefault();commitSchema(e.target);};
 }
-document.addEventListener('submit',e=>{
-  if(e.target.id==='relation-form'){e.preventDefault();applyRelation(e.target);}
-  if(e.target.id==='node-form'){e.preventDefault();applyNode(e.target);}
-  if(e.target.id==='version-form'){e.preventDefault();commitSchema(e.target);}
+window.addEventListener('beforeunload',e=>{
+  if (!drafts.size) return;
+  e.preventDefault();
+  e.returnValue=true;
 });
-
-// Open a version-bound form from the instance list, including namesakes.
-function editInstance(owner,id) {
-  const graph=DATASETS[owner], info=ONTS.find(o=>o.id===owner);
-  const node=graph?.instances.find(i=>i.id===id);
-  if (!info || !node) return toast('此实例已变更，请刷新本体');
-  const fields=Object.keys(node.props||{});
-  const kind=graph.concepts.find(c=>c.id===conceptOf(node))?.name;
-  modal('编辑实例',`<form id="instance-form">
-    <p class="muted sm">${esc(info.name)} v${info.version} · ${esc(kind)} · ${esc(node.name)}</p>
-    <label class="field"><span>修改内容</span><select name="operation">
-      <option value="rename">实例名称</option><option value="property">设置属性</option></select></label>
-    <label class="field" id="property-field" hidden><span>属性名称</span><input name="key" list="property-keys" maxlength="80" placeholder="选择已有属性或输入新名称">
-      <datalist id="property-keys">${options(fields.map(k=>[k,k]))}</datalist></label>
-    <label class="field"><span id="instance-label">新名称</span><input name="value" required maxlength="80" value="${esc(node.name)}"></label>
-    <p class="muted sm">将保存为 v${info.version+1}。原文不变，手动设置的属性会标记为人工修改。</p>
-    <div class="pacts"><button class="tbtn primary" type="submit">保存新版本</button><button class="tbtn" type="button" data-act="dclose">取消</button></div>
-  </form>`);
-  const form=$('#instance-form');
-  const {operation,key,value}=form.elements;
-  const update=()=>{value.value=fields.includes(key.value)?node.props[key.value]:'';};
-  key.oninput=update;
-  operation.onchange=()=>{
-    const prop=operation.value==='property';
-    $('#property-field').hidden=!prop;key.required=prop;
-    $('#instance-label').textContent=prop?'属性值':'新名称';
-    value.maxLength=prop?1000:80;
-    if (prop){key.value=fields[0]||'';update();key.focus();}
-    else {value.value=node.name;value.select();}
-  };
-  form.onsubmit=e=>{
-    e.preventDefault();
-    lockedButton(form.querySelector('[type=submit]'), async()=>{
-      const edit=operation.value==='property'?{key:key.value,value:value.value}:{name:value.value};
-      const saved=await api('version',{owner,version:info.version,operation:operation.value,
-        node:id,old:node.name,...edit});
-      await refresh();
-      $('#dlg').close();renderOntologyPage();toast('已保存 v'+saved.version);
-    }).catch(showError);
-  };
-}

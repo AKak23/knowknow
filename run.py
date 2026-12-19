@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Local entry point. Serves only the static application and its JSON API."""
 import argparse
+import hashlib
 import base64
 import json
 import mimetypes
@@ -9,8 +10,9 @@ import socket
 import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import quote, unquote, urlsplit
-from backend import store, documents, ontology, retrieval, ontology_service, native_build, vector_index, wiki_library, library_management, source_removal, chat_updates, chat_context
+from urllib.parse import parse_qs, quote, unquote, urlsplit
+from backend import ontology_exchange
+from backend import answer_methods, encyclopedia, file_operations, build_reviews, evidence, store, documents, ontology, retrieval, ontology_service, native_build, vector_index, wiki_library, library_management, source_removal, chat_updates, chat_context
 
 WEB=store.ROOT/'web'
 FILE_LIMIT=16*1024**2
@@ -81,13 +83,29 @@ class Handler(BaseHTTPRequestHandler):
                 data=json.loads(self.rfile.read(size))
                 if not isinstance(data,dict):
                     raise ValueError('请求体必须是对象')
-            if post and path=='/api/upload':
+            if post and path=='/api/ontology-import':
+                result=ontology_exchange.run(self.server.db,data)
+                return self.reply(200,store.dumps(result).encode())
+            if not post and path=='/api/ontology-export':
+                query=parse_qs(urlsplit(self.path).query)
+                fmt=query.get('format',['json'])[0]
+                with store.connection(self.server.db) as db:
+                    name,raw=ontology_exchange.export(db,query['owner'][0],int(query['version'][0]),fmt)
+                mime='application/rdf+xml' if fmt=='owl' else 'application/json'
+                return self.reply(200,raw,mime+'; charset=utf-8',
+                                  **{'Content-Disposition':"attachment; filename*=UTF-8''"+quote(name,safe='')})
+            if post and path in ('/api/upload','/api/inspect-attachment'):
                 raw=base64.b64decode(data['content'],validate=True)
                 name=Path(data['name']).name.strip()
                 if not name or len(raw)>FILE_LIMIT:
                     raise ValueError('每个文件最大 16 MiB')
                 doc=documents.parse(name,raw)
-                doc.update(projects=data.get('projects',[]),updated=store.now())
+                if path=='/api/inspect-attachment':
+                    return self.reply(200,store.dumps(dict(chunks=doc['chunks'])).encode())
+                doc.update(projects=data.get('projects',[]),updated=store.now(),
+                           directory=str(data.get('directory',''))[:400])
+            if post and path=='/api/recut':
+                return self.reply(200, store.dumps(file_operations.recut(self.server.db,data)).encode())
             if post and path in ('/api/upload','/api/reindex'):
                 if path == '/api/reindex':
                     with store.connection(self.server.db) as db:
@@ -101,29 +119,20 @@ class Handler(BaseHTTPRequestHandler):
             if post and path=='/api/edit-intent':
                 from backend.model_changes import edit_intent
                 return self.reply(200,store.dumps(edit_intent(data)).encode())
-            if post and path=='/api/material' and data.get('owner') and data.get('preview'):
-                from backend.model_changes import material_preview
-                return self.reply(200,store.dumps(material_preview(self.server.db,data)).encode())
+            if post and path=='/api/material':
+                if data.get('preview') is not True:
+                    raise store.Conflict('请先生成候选，再通过核对接口确认发布')
+                return self.reply(200,store.dumps(build_reviews.material_preview(self.server.db,data)).encode())
             if post and path in ('/api/model-build','/api/model-status'):
                 result=(self.server.jobs.submit(data) if path.endswith('build') else self.server.jobs.status(data['token']))
                 return self.reply(200,store.dumps(result).encode())
-            change_data=data if post else None
-            direct_material=post and data.get('owner') and (path=='/api/material' or
-                (path=='/api/chat-update' and data.get('api')=='material' and data.get('mode') in ('local','publish')))
-            if direct_material and 'selected' not in data and not data.get('proposal'):
-                # Direct API calls may omit review. Legacy checked selections retain
-                # their original ordering. Replays return their stored result below.
-                with store.connection(self.server.db) as db:
-                    saved=db.execute('SELECT 1 FROM requests WHERE id=?',(data.get('requestId'),)).fetchone()
-                if not saved:
-                    from backend.model_changes import material_preview
-                    review=material_preview(self.server.db,data)
-                    change_data=dict(data,proposal=review['proposal'])
-            with store.connection(self.server.db,post and path not in ('/api/query','/api/trial','/api/vector-search','/api/wiki','/api/project-search','/api/file-impact')) as db:
+            with store.connection(self.server.db,post and path not in ('/api/query','/api/reviews','/api/review','/api/trial','/api/vector-search','/api/wiki','/api/project-search','/api/compare-retrieval','/api/file-impact')) as db:
                 if not post and path=='/api/health':
                     result={'status':'ok','app':'knowknow-workbench','database':str(self.server.db.resolve())}
                 elif not post and path=='/api/catalog':
                     result=store.catalog(db)
+                    result['workspace']=hashlib.sha256(f'{self.server.db.resolve()}:{self.server.db.stat().st_ino}'.encode()).hexdigest()[:20]
+                    result['experience']=getattr(self.server,'experience',False)
                     result['chatDrafts']=[dict(id=r['id'],owner=r['owner'],chat=r['chat'],base=r['base'],active=bool(r['active']),graph=json.loads(r['graph'])) for r in db.execute('SELECT * FROM chat_edits')]
                     cfg = vector_index.config()
                     counts, errors = vector_index.status(db,cfg)
@@ -161,8 +170,16 @@ class Handler(BaseHTTPRequestHandler):
                     else:
                         vector_index.save(db,doc,cfg,embeddings)
                     result={'id':doc['id'],'indexed':not vector_error,'error':vector_error}
+                elif post and path=='/api/file-assign':
+                    result=file_operations.assign(db,data)
+                elif post and path=='/api/file-lineage':
+                    result=file_operations.lineage(db,data)
+                elif post and path=='/api/wiki-revise':
+                    result=encyclopedia.revise(db,data)
                 elif post and path=='/api/wiki':
                     result=wiki_library.pages(db,data['project'])
+                elif post and path=='/api/compare-retrieval':
+                    result=retrieval.compare_published(db,data)
                 elif post and path=='/api/project-search':
                     result=retrieval.project_search(db,data)
                 elif post and path=='/api/vector-search':
@@ -170,7 +187,9 @@ class Handler(BaseHTTPRequestHandler):
                     q = data['question'].strip()
                     if not isinstance(docs,list) or not q or len(q)>3000:
                         raise ValueError('请选择文件并输入查询')
-                    result=vector_index.search(db,docs,q,vector_index.config())
+                    visible=evidence.published_documents(db,{key:store.document(db,key) for key in docs})
+                    manifest={key:[c['id'] for c in d['chunks']] for key,d in visible.items()}
+                    result=vector_index.search(db,list(visible),q,vector_index.config(),manifest=manifest)
                 elif post and path=='/api/service-build':
                     result=ontology_service.submit(db,data)
                 elif post and path=='/api/service-status':
@@ -183,25 +202,36 @@ class Handler(BaseHTTPRequestHandler):
                     query,history=chat_context.prepare(db,data,private)
                     self.query_progress('retrieving')
                     result=retrieval.query(db,dict(data,question=query),private)
+                    answer_methods.metric(data['question'],result,history,query)
+                    method=answer_methods.method(db, data)
+                    answer_methods.apply(result, method)
                     if query!=data['question'].strip():
                         result['contextQuery']=query
                     result['private']=bool(private)
                     self.query_progress('evidence',count=len({r['chunk'] for r in result['results']}),
                                         preview=result if data.get('previewEvidence') else None)
                 elif post and path=='/api/trial':
-                    result=retrieval.trial(db,data)
-                elif post and path in ('/api/material','/api/version','/api/chat-update'):
-                    action={'/api/material':ontology.material_change,'/api/version':ontology.edit,'/api/chat-update':chat_updates.change}[path]
+                    result=build_reviews.BuildReviews(db).trial(data)
+                elif post and path=='/api/reviews':
+                    result=build_reviews.listing(db,data)
+                elif post and path=='/api/review':
+                    result=build_reviews.BuildReviews(db).detail(data['proposal'])[1]
+                elif post and path in ('/api/review-decision','/api/version','/api/chat-update'):
+                    action={'/api/review-decision':build_reviews.decide,'/api/version':ontology.edit,'/api/chat-update':chat_updates.change}[path]
                     key=data.get('requestId')
+                    if path=='/api/review-decision':
+                        if not isinstance(key,str) or not key or len(key)>200:
+                            raise ValueError('请提供核对提交标识')
+                        key='review:'+key
                     prior=db.execute('SELECT body,result FROM requests WHERE id=?',(key,)).fetchone() if key else None
                     if prior:
-                        if prior['body']!=store.dumps(data):
+                        if json.loads(prior['body'])!=data:
                             raise store.Conflict('同一次提交已使用不同内容保存')
                         result=json.loads(prior['result'])
                         if db.execute("SELECT 1 FROM records WHERE kind='deleted-ontology' AND id=?",(result.get('id'),)).fetchone():
                             raise store.Conflict('该提交创建或更新的本体已删除')
                     else:
-                        result=action(db,change_data)
+                        result=action(db,data)
                         if key:
                             db.execute('INSERT INTO requests VALUES(?,?,?)',(key,store.dumps(data),store.dumps(result)))
                 elif post and path=='/api/file-impact':
@@ -222,7 +252,12 @@ class Handler(BaseHTTPRequestHandler):
                     return self.reply(404,b'{"error":"Unknown endpoint"}')
             if path=='/api/query':
                 from backend.model_qa import synthesize
-                result['source']=synthesize(data['question'],result,timeout=60,history=history,progress=self.query_progress)
+                if data.get('trialMethod') is not None:
+                    result['source']='read-only-trial'
+                elif result.get('metric'):
+                    result['source']='checked-ratio'
+                else:
+                    result['source']=synthesize(data['question'],result,timeout=60,history=history,progress=self.query_progress)
                 if result['source']=='gateway-failed' and self.server.jobs.use_demos and not private and not data.get('drafts'):
                     from backend.demo_support import preset_answer
                     with store.connection(self.server.db) as db:
@@ -230,6 +265,7 @@ class Handler(BaseHTTPRequestHandler):
                     if backup and backup['versions']==result['versions']:
                         result=dict(backup,preset=True,source='reviewed-fallback',private=False,
                                     modelNotice='模型网关访问失败，本次显示已核验回答及其原文。')
+                        answer_methods.apply(result, method)
                         if query!=data['question'].strip():
                             result['contextQuery']=query
             if self.query_stream:
@@ -237,6 +273,8 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(200,store.dumps(result).encode())
         except (BrokenPipeError, ConnectionResetError):
             return
+        except ontology_service.Unavailable as e:
+            self.reply(503,store.dumps({'error':str(e)}).encode())
         except store.Conflict as e:
             self.reply(409,store.dumps({'error':str(e)}).encode())
         except (ValueError,KeyError,TypeError,IndexError) as e:
@@ -255,16 +293,32 @@ class Handler(BaseHTTPRequestHandler):
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument('--port',type=int,default=8765)
-    parser.add_argument('--data-dir',type=Path,default=store.ROOT/'data')
+    parser.add_argument('--data-dir',type=Path)
+    modes=parser.add_mutually_exclusive_group()
+    modes.add_argument('--samples',action='store_true',help='双本体样例库')
+    modes.add_argument('--with-demos',action='store_true',help='场景演示库')
+    parser.add_argument('--check',action='store_true',help='离线检查开发环境，不创建工作库')
+    modes.add_argument('--experience',action='store_true',help='离线体验库，独立存储模拟数据')
     parser.add_argument('--open',action='store_true')
-    parser.add_argument('--with-demos',action='store_true')
     args=parser.parse_args()
-    path=args.data_dir/'workbench.sqlite3'
-    store.init(path)
-    demos = args.with_demos or path.parent.resolve() in {(store.ROOT / 'data' / k).resolve() for k in ('','scenario-demo','scenario-replay')}
-    if demos:
-        from backend.demo_support import install
-        install(path)
+    mode='experience' if args.experience else 'demo' if args.with_demos else 'samples' if args.samples else 'work'
+    folder=args.data_dir or store.ROOT/'data'/dict(experience='experience-1.0',demo='demos',samples='samples',work='')[mode]
+    path=folder/'workbench.sqlite3'
+    if args.check:
+        from backend.preflight import check
+        raise SystemExit(check(folder))
+    demos=args.with_demos
+    try:
+        if args.experience:
+            from backend.experience import initialize
+            initialize(path)
+        else:
+            store.init(path,seed=mode!='work',profile=mode)
+            if demos:
+                from backend.demo_support import install
+                install(path)
+    except ValueError as error:
+        parser.error(str(error))
     try:
         httpd=ThreadingHTTPServer(('127.0.0.1',args.port),Handler)
     except OSError as error:
@@ -279,7 +333,7 @@ def main():
                     health=json.load(response)
                 if health.get('app')=='knowknow-workbench' and health.get('database')==str(path.resolve()):
                     import webbrowser
-                    webbrowser.open(browser_url(args.port))
+                    webbrowser.open(url if args.experience else browser_url(args.port))
                     return
             except (OSError,ValueError):
                 pass
@@ -288,7 +342,8 @@ def main():
         server.db=path
         server.jobs=native_build.Jobs(path,demos)
         server.jobs.resume_pending()
-        url=browser_url(server.server_port)
+        server.experience=args.experience
+        url=f'http://127.0.0.1:{server.server_port}/' if args.experience else browser_url(server.server_port)
         print(f'KnowKnow 工作台 {url}\n数据文件 {path}\n按 Ctrl+C 停止。',flush=True)
         if args.open:
             import webbrowser

@@ -1,10 +1,10 @@
-"""Child process for the production evidence-first engine. Publish graph + terminal state atomically."""
+"""Child process for the production evidence-first engine. Stage the graph and job status atomically."""
 import asyncio
 import json
 import sys
 from pathlib import Path
 
-from . import store
+from . import build_reviews, store
 from .native_build import is_kimi_coding, is_mimo_flash, settings, write_state
 from .native_projection import project
 
@@ -99,8 +99,13 @@ async def build(path, token, folder):
     info=dict(id=ident('o'),name=request['name'],owner='本地用户',desc=result.ontology.ontologyDesc,version=0,
               template='KnowKnow 自动构建',engine='evidence_first',model=cfg.llm.model)
     with store.connection(path,True) as db:
-        info=store.publish(db,info,graph,'模型从材料自动构建',[['+','来源',d['name']] for d in docs])
-        state=dict(status='COMPLETED',stage='已发布',source='model',ontology=info,chunks=len(chunks))
+        current = json.loads(db.execute('SELECT state FROM model_jobs WHERE token=?',(token,)).fetchone()[0])
+        if current['status'] != 'RUNNING':
+            return
+        state = build_reviews.stage_graph(db, 'native:'+token, info, graph, '模型从材料构建',
+                                          [['+','来源',d['name']] for d in docs], 'model',
+                                          origin=request.get('origin'))
+        state['chunks'] = len(chunks)
         db.execute('UPDATE model_jobs SET state=? WHERE token=?',(store.dumps(state),token))
 
 

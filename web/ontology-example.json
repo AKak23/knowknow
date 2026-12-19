@@ -1,0 +1,17 @@
+{
+  "name": "设备巡检示例",
+  "concepts": [
+    {"id": "device", "name": "设备", "attrs": ["设备编号", "所在机房"], "def": "由运维人员定期巡检的设备。"},
+    {"id": "staff", "name": "巡检人员", "type": "role", "attrs": ["班组"]}
+  ],
+  "schema": [
+    {"id": "maintains", "source": "staff", "label": "负责", "target": "device"}
+  ],
+  "instances": [
+    {"id": "staff01", "concept": "staff", "name": "陈工", "props": {"班组": "东区运维组"}},
+    {"id": "device01", "concept": "device", "name": "汇聚交换机", "props": {"设备编号": "SW-01", "所在机房": "东区机房"}}
+  ],
+  "edges": [
+    {"id": "assignment", "schema": "maintains", "source": "staff01", "label": "负责", "target": "device01"}
+  ]
+}

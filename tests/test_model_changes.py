@@ -1,5 +1,6 @@
 import tempfile
 import unittest
+from backend import build_reviews
 from pathlib import Path
 from unittest.mock import patch
 
@@ -23,12 +24,12 @@ class ModelChangesTest(unittest.TestCase):
 
     def test_publish_applies_reviewed_relation_and_binding(self):
         with patch.object(model_changes,'response',return_value={'facts':[self.fact]}) as call:
-            review=model_changes.material_preview(self.path,self.body)
-            commit=dict(self.body,proposal=review['proposal'],selected=[0])
+            review=build_reviews.material_preview(self.path,self.body)
+            commit=dict(self.body,proposal=review['proposal'],revision=1,action='publish',selected=[0])
             with store.connection(self.path,True) as db:
                 with self.assertRaises(store.Conflict):
-                    ontology.material_change(db,dict(commit,owner='o2'))
-                info=ontology.material_change(db,commit)
+                    build_reviews.decide(db,dict(commit,owner='o2'))
+                info=build_reviews.decide(db,commit)
                 _,g=store.published(db,info['id'])
                 edge=next(e for e in g['edges'] if e['label']=='配备')
                 self.assertEqual(edge['chunks'],[self.chunk])
@@ -40,13 +41,13 @@ class ModelChangesTest(unittest.TestCase):
 
     def test_no_facts_or_bad_evidence_do_not_trigger_local_rule_fallback(self):
         with patch.object(model_changes,'response',return_value={'facts':[]}):
-            review=model_changes.material_preview(self.path,self.body)
+            review=build_reviews.material_preview(self.path,self.body)
             self.assertEqual((review['source'],review['facts']),('model',[]))
         with patch.object(model_changes,'response',return_value={'facts':[dict(self.fact,quote='其他原文')]}):
             with self.assertRaisesRegex(ValueError,'引文'):
-                model_changes.material_preview(self.path,self.body)
+                build_reviews.material_preview(self.path,self.body)
 
     def test_unavailable_gateway_is_explicit_for_both_previews(self):
         with patch.object(model_changes,'response',side_effect=model_changes.GatewayUnavailable):
-            self.assertEqual(model_changes.material_preview(self.path,self.body)['source'],'gateway-failed')
+            self.assertEqual(build_reviews.material_preview(self.path,self.body)['source'],'gateway-failed')
             self.assertEqual(model_changes.edit_intent(dict(operation='rename',text='把甲改名为乙'))['source'],'gateway-failed')

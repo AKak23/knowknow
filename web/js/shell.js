@@ -6,9 +6,9 @@ const STATE = {
   tab: 'paths', sel: null, selPath: null, selChunk: null,
   active: null,
   mode: 'persp', layers: { schema: true, inst: true, map: 'focus', ctx: true, pins: true, ra: true }, layersOpen: innerWidth >= 1680,
-  reduce: localStorage.getItem('knowknow1205.reduce') === '1',
+  reduce: (localStorage.getItem('knowknow1205.reduce') ?? localStorage.getItem('legacy1205.reduce')) === '1',
   version: 3, committed: new Set(), trial: false,
-  attach: null, attachMode: 'merge', task: null,
+  attach: null, task: null,
   ontSel: 'o1', ontTab: 'concepts', conceptSel: null,
   fileSel: null, fileFilter: 'all', fileQuery: '',
   chatId: null, scope: 'o1', agent: null,
@@ -72,6 +72,7 @@ const ICONS = {
   flag: 'M5 21V4M5 4h11l-2 4 2 4H5',
   reset: 'M4 12a8 8 0 1 0 2.4-5.7M4 4v4h4',
   upload: 'M12 15V4M7.5 8.5 12 4l4.5 4.5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4',
+  download: 'M12 3v12m-5-5 5 5 5-5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4',
   route: 'M6 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM18 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM6 15V10a3 3 0 0 1 3-3h7M18 9v5a3 3 0 0 1-3 3H8',
   quote: 'M8 7H5v5h3c0 2.5-1 4-3 5M17 7h-3v5h3c0 2.5-1 4-3 5',
   diamond: 'M12 3.5 20.5 12 12 20.5 3.5 12z',
@@ -140,6 +141,8 @@ function renderSide() {
     </nav>
     <div class="side-scroll" id="sideScroll">${sideChatsHTML()}</div>
     <div class="side-end">
+      <button class="srow" data-act="guide" title="使用指引">${I('diamond')}<span class="lbl">${experienceMode?'1.0 离线体验 · 使用指引':'使用指引'}</span></button>
+      <button class="srow" data-act="jobs" title="构建与核对">${I('layers')}<span class="lbl">构建与核对 ${CHATS.some(c=>c.unread)?'●':''}</span></button>
 
       ${task ? `<button class="task" data-act="goto-task" aria-label="${esc(task.label)}，${task.pct}%">
         <div class="task-top"><span class="spin${task.pct >= 100 ? ' done' : ''}" aria-hidden="true"></span><span class="ell lbl">${esc(task.label)}</span><b class="lbl">${task.pct}%</b></div>
@@ -155,12 +158,15 @@ function renderTop() {
   if (STATE.view === 'chat') {
     t.innerHTML = `<button class="ibtn unfold" data-act="fold" aria-label="展开侧栏" title="展开侧栏">${I('side')}</button>
       <h1 class="ttl">知识问答</h1>
-      ${STATE.scope ? `<button class="scope-pill" data-act="scope" aria-haspopup="menu">${I('diamond', 's')}<span>${chatScopes().length > 1 ? chatScopes().length + ' 个参考本体' : esc(scopeText())}</span><i class="okdot" aria-hidden="true"></i><span class="muted">实例层</span>${I('down', 's')}</button>` : ''}
+      ${STATE.scope ? `<button class="scope-pill" data-act="scope" aria-haspopup="menu">${I('diamond', 's')}<span>${chatScopes().length > 1 ? chatScopes().length + ' 个参考本体' : esc(scopeLabel())}</span><i class="okdot" aria-hidden="true"></i><span class="muted">${smartScope() ? readyScopes().length + ' 个本体' : draftFor(curChat(),STATE.scope) ? '试用中' : '已就绪'}</span>${I('down', 's')}</button>` : ''}
       <div class="grow"></div>
-      <button ${!STATE.scope ? 'hidden' : ''} class="tbtn${STATE.panel ? ' on' : ''}" data-act="panel" aria-pressed="${STATE.panel}" title="图谱画布（G）">${I('panel')}<span>图谱画布</span><kbd>G</kbd></button>`;
+      <button ${!STATE.scope ? 'hidden' : ''} class="tbtn${STATE.panel ? ' on' : ''}" data-act="panel" aria-pressed="${STATE.panel}" aria-label="图谱画布" title="图谱画布（G）">${I('panel')}<span>图谱画布</span><kbd>G</kbd></button>`;
   } else if (STATE.view === 'ontology') {
-    t.innerHTML = `<button class="ibtn unfold" data-act="fold" aria-label="展开侧栏">${I('side')}</button><h1 class="ttl">本体管理</h1><span class="muted sm">本体是问答的依据：每个回答都只沿这里的概念、实例、规则和关系推理</span><div class="grow"></div>
-      <button class="tbtn" data-act="new-build">${I('plus')}<span>在对话中新建本体</span></button>`;
+    t.innerHTML = `<button class="ibtn unfold" data-act="fold" aria-label="展开侧栏">${I('side')}</button><h1 class="ttl">本体管理</h1><span class="ont-total" title="跨项目共享的本体只统计一次">共 ${ONTS.length} 个本体</span><div class="grow"></div>
+      <button class="tbtn" data-act="pending-builds">待处理</button>
+      <button class="tbtn exchange-btn" data-act="ontology-import" aria-label="导入本体" title="导入本体（JSON 或 OWL）">${I('upload','s')}<span>导入本体</span></button>
+      <button class="tbtn" data-act="new-build" aria-label="在对话中新建本体">${I('plus')}<span>在对话中新建本体</span></button>
+      <button class="tbtn" data-act="view" data-v="chat" aria-label="返回对话">${I('left','s')}<span>返回对话</span></button>`;
   } else if (STATE.view === 'agents') {
     t.innerHTML = `<button class="ibtn unfold" data-act="fold" aria-label="展开侧栏">${I('side')}</button><h1 class="ttl">Agent 管理</h1><span class="muted sm">在对话中输入 @ 调用，或由 KnowKnow 识别意图后自动调用</span><div class="grow"></div>
       <button class="tbtn primary" data-act="agent-new">${I('plus')}<span>新建 Agent</span></button>`;
@@ -197,7 +203,13 @@ function strataSVG(cls = '') {
     if (sh === 'act') return `<path data-n="${n.id}" ${st} d="M${x - 3} ${y - 3.8}L${x + 4} ${y}L${x - 3} ${y + 3.8}Z" fill="${c}"/>`;
     return `<circle data-n="${n.id}" ${st} cx="${x}" cy="${y}" r="3" fill="${c}"/>`;
   }).join('');
-  const cons = CONCEPTS.map(n => { const [x, y] = pt(n.id); return `<g data-n="${n.id}" class="cn"><path d="M${x} ${y - 5}L${x + 5} ${y}L${x} ${y + 5}L${x - 5} ${y}Z" fill="${TYPES[n.type].color}"/><text x="${x + 9}" y="${y + 3.5}">${esc(n.name)}</text></g>`; }).join('');
+  const visibleLabels = [];
+  const cons = CONCEPTS.map(n => {
+    const [x,y] = pt(n.id), end = x + 12 + textW(n.name,11);
+    const covered = visibleLabels.some(label => Math.abs(y-label.y)<14 && x < label.end && end > label.x);
+    if (!covered) visibleLabels.push({x,y,end});
+    return `<g data-n="${n.id}" class="cn"><title>${esc(n.name)}</title><path d="M${x} ${y-5}L${x+5} ${y}L${x} ${y+5}L${x-5} ${y}Z" fill="${TYPES[n.type].color}"/>${covered ? '' : `<text x="${x+9}" y="${y+3.5}">${esc(n.name)}</text>`}</g>`;
+  }).join('');
   const c0 = planeCorners('schema', g)[0], c1 = planeCorners('inst', g)[0];
   return `<svg class="strata ${cls}" viewBox="0 0 668 206" role="img" aria-label="本体结构示意：上层 ${CONCEPTS.length} 个概念，下层 ${INSTANCES.length} 个实例，层间以映射线对应">
     <polygon class="pl s" points="${previewPlane('schema')}"/><polygon class="pl i" points="${previewPlane('inst')}"/>
@@ -222,10 +234,11 @@ function homeHTML() {
     ${build ? emptyStrataSVG() : withDS(STATE.scope, () => strataSVG())}
     ${build
       ? `<p class="kicker">描述业务范围，获取构建方式建议</p>`
-      : refs.length > 1 ? `<p class="kicker"><i class="okdot"></i>参考 ${refs.map(id => esc(ontNameOf(id))).join('、')}</p>` : `<p class="kicker"><i class="okdot" aria-hidden="true"></i>回答只基于 <button class="link" data-act="view" data-v="ontology" data-o="${o.id}">${esc(scopeText())}</button><span class="sep">·</span><span class="mono">${o.concepts} 概念 · ${o.instances} 实例 · ${o.relations} 关系 · ${o.docs} 份原文</span></p>`}
+      : refs.length > 1 ? `<p class="kicker"><i class="okdot"></i>参考 ${refs.map(id => esc(ontNameOf(id))).join('、')}</p>` : `<p class="kicker"><i class="okdot" aria-hidden="true"></i><span id="homeScopeHint">${smartScope() ? '按问题匹配本体 · 示例来自' : '回答基于'}</span> <button class="link" data-act="browse" data-o="${o.id}">${esc(scopeText())}</button><span class="sep">·</span><span class="mono">${o.concepts} 概念 · ${o.instances} 实例 · ${o.relations} 关系 · ${o.docs} 份原文</span></p>`}
     <div id="homeSlot"></div>
     <div class="home-alt">
-      <button class="ghost" data-act="automatic-upload">${I('layers','s')}上传文档，自动构建</button>
+      ${experienceMode?'<button class="ghost" data-act="guide">'+I('diamond','s')+'1.0 体验指引</button>':''}
+      <button class="ghost" data-act="automatic-upload">${I('layers','s')}${experienceMode?'用本地规则构建':'上传文档，自动构建'}</button>
       <button class="ghost" data-act="upload">${I('upload', 's')}${build ? '上传材料' : '添加附件'}</button>
       <button class="ghost" data-act="at-agent">${I('at', 's')}${build ? '调用 Agent' : '引用本体或 Agent'}</button>
       ${build ? '' : `<button class="ghost" data-act="browse">${I('layers', 's')}浏览本体结构</button>`}
@@ -242,6 +255,8 @@ function homeHTML() {
 function composerHTML() {
   return `<form class="composer" id="composer" autocomplete="off">
     <div class="mention" id="mention" role="listbox" aria-label="选择本体或 Agent" hidden></div>
+    <div id="routeChoices" role="status" hidden></div>
+    <div id="graphActions" hidden></div>
     <div class="reference-list" id="references" hidden></div>
     <div class="attach" id="attach" hidden></div>
     <label class="sr" for="q">提问或描述要构建的本体</label>
@@ -249,13 +264,14 @@ function composerHTML() {
     <div class="cbar">
       <button type="button" class="cbtn" data-act="upload" title="添加附件">${I('clip')}<span>文件</span></button>
       <button type="button" class="cbtn" data-act="at-agent" title="引用本体或调用 Agent（输入 @）">${I('at')}<span>引用</span></button>
-      <button type="button" class="cbtn scope" data-act="scope" title="切换问答依据的本体">${I('diamond', 's')}<span id="cscope">${esc(scopeText())}</span></button>
+      <button type="button" class="cbtn scope" data-act="scope" title="切换问答依据的本体">${I('diamond', 's')}<span id="cscope">${esc(scopeLabel())}</span></button>
       <span class="chint">@ 本体或 Agent · Enter 发送</span>
       <button type="submit" class="send" id="send" aria-label="发送">${I('up')}</button>
     </div>
   </form>`;
 }
 function suggestedQuestion() {
+  if (STATE.panel && graphSubject() && !smartScope()) return '';
   if (STATE.turns.length) return followUpQuestions()[0] || '';
   if (!STATE.scope || STATE.attach || (STATE.agent && agentBase(STATE.agent) !== 'qa')) return '';
   return homeQuestions()[0]?.q || '';
@@ -267,6 +283,10 @@ function acceptQuestion() {
   q.focus(); q.setSelectionRange(q.value.length, q.value.length); autosize();
 }
 function composerPlaceholder(suggestion = suggestedQuestion()) {
+  if (STATE.panel && STATE.sel && !smartScope() && !STATE.agent && !STATE.attach) {
+    const subject = graphSubject();
+    if (subject) return '围绕「' + subject.name + '」提问，或描述修改';
+  }
   if (suggestion) return suggestion;
   const a = STATE.agent;
   if (a === 'build' || (!a && !STATE.scope && !STATE.turns.length)) return '描述要构建的本体，例如：宽带故障处理，从报障受理到修复回访';
@@ -277,16 +297,13 @@ function renderAttach() {
   const a = $('#attach'), f = STATE.attach;
   if (!f) { a.hidden = true; a.innerHTML = ''; updateSend(); return; }
   a.hidden = false;
-  a.innerHTML = `<div class="file-chip">${I('files')}<span class="fn ell">${esc(f.name)}</span><span class="fm">${esc(f.size)}</span><button type="button" class="ibtn sm" data-act="unattach" aria-label="移除文件">${I('x', 's')}</button></div>
-    <div class="seg" role="radiogroup" aria-label="文件用途" ${!STATE.scope ? 'hidden' : ''}>
-      <button type="button" role="radio" aria-checked="${STATE.attachMode === 'merge'}" data-act="amode" data-m="merge">补充到当前本体</button>
-      <button type="button" role="radio" aria-checked="${STATE.attachMode === 'new'}" data-act="amode" data-m="new">新建本体</button>
-    </div>`;
+  a.innerHTML=f.map((file,i)=>`<div class="file-chip">${I('files')}<span class="fn ell">${esc(file.name)}</span>
+    <span class="fm">${file.libraryId?'库内原件':esc(fileSize(file))}</span><button type="button" class="ibtn sm" data-act="unattach" data-index="${i}" aria-label="移除 ${esc(file.name)}">${I('x','s')}</button></div>`).join('');
   updateSend();
 }
 function updateSend() {
   const s = $('#send'), q = $('#q'); if (!s) return;
-  const options = STATE.turns.length ? followUpQuestions() : [];
+  const options = STATE.turns.length && !(STATE.panel && graphSubject()) ? followUpQuestions() : [];
   const suggestion = STATE.turns.length ? options[0] : suggestedQuestion();
   q.placeholder = composerPlaceholder(suggestion);
   const followups = $('#followupQuestions');
@@ -312,16 +329,19 @@ function renderHome() {
   placeComposer();
 }
 function placeComposer() {
-  const c = $('#composer'), home = !STATE.turns.length;
-  (home ? $('#homeSlot') : $('#dockSlot')).appendChild(c);
-  $('#home').hidden = !home; $('#dock').hidden = home;
-  updateSend();
+  const form = $('#composer'), home = !STATE.turns.length;
+  const slot = home ? $('#homeSlot') : $('#dockSlot');
+  if (form.parentNode !== slot) slot.appendChild(form);
+  $('#home').hidden = !home;
+  $('#dock').hidden = home;
+  autosize();
 }
 
 /* ---------- chat shell ---------- */
 function buildChat() {
   $('#chatView').innerHTML = `
     <section class="thread" aria-label="对话">
+      <button type="button" id="buildStatus" data-act="build-status" hidden></button>
       <div class="scroll" id="scroll">
         <div class="home" id="home">${homeHTML()}</div>
         <div id="threads"></div>
@@ -331,7 +351,11 @@ function buildChat() {
     <div class="resizer" id="resizer" role="separator" aria-orientation="vertical" aria-label="拖动调整画布宽度" tabindex="0"></div>
     <section class="panel" id="panel" aria-label="图谱画布" hidden>
       <header class="phead">
-        <div class="ptitle">${I('scan')}<b>图谱画布</b><span class="muted" id="pscope">${esc(scopeText())}</span></div>
+        <div class="graph-search">
+          <label class="search">${I('search','s')}<input id="graphQuery" type="search" aria-label="搜索概念或实例" placeholder="搜索概念或实例" autocomplete="off" aria-controls="graphMatches"></label>
+          <div id="graphMatches" hidden></div>
+        </div>
+        <div class="ptitle"><span class="muted" id="pscope">${esc(scopeText())}</span></div>
         <div class="grow"></div>
         <div class="segs" role="group" aria-label="画布视角">
           <button data-act="mode" data-m="persp" aria-pressed="true">分层透视</button><button data-act="mode" data-m="flat" aria-pressed="false">平面</button>
@@ -341,6 +365,7 @@ function buildChat() {
         <button class="ibtn" data-act="wide" title="加宽画布" aria-label="加宽画布">${I('max')}</button>
         <button class="ibtn" data-act="panel" title="关闭画布（G）" aria-label="关闭画布">${I('x')}</button>
       </header>
+      <div id="pastGraph" hidden></div>
       <div class="canvas-owners" id="owners" hidden></div>
       <div class="stage" id="stage" tabindex="0" aria-label="图谱画布。左右方向键在当前路径的节点间移动，F 适应画布，加减号缩放。">
         <div class="g6" id="g6"></div>
@@ -356,6 +381,7 @@ function buildChat() {
 }
 function renderLayers() {
   renderCanvasOwners();
+  renderGraphStats();
   const L = STATE.layers, el = $('#layers'); if (!el) return;
   const inst = graph ? graph.getNodes().filter(n => n.getModel().kind === 'inst').length : INSTANCES.length;
   const ctx = INSTANCES.filter(i => i.ctx).length, ra = INSTANCES.filter(i => TYPES[i.type].shape).length;
@@ -395,23 +421,33 @@ function renderHud() {
 
 /* ---------- panel ---------- */
 function openPanel() {
-  if (STATE.panel) return;
+  if (STATE.panel || !DATASETS[CUR_DS]) return;
   STATE.panel = true;
+  if (!STATE.sel && !STATE.active) { STATE.inspOpen = false; STATE.tab = 'detail'; }
   const p = $('#panel'); p.hidden = false;
   $('#chatView').classList.add('has-panel');
   applyPanelW();
+  if (innerWidth < 1500 && !$('#app').classList.contains('mini')) $('#app').classList.add('mini', 'auto-mini');
   if (!isReduced()) { p.classList.remove('enter'); void p.offsetWidth; p.classList.add('enter'); }
-  if (!graph) initGraph(); else { const el = $('#g6'); graph.changeSize(el.clientWidth, el.clientHeight); }
-  if (innerWidth < 1500 && !$('#app').classList.contains('mini')) { $('#app').classList.add('mini', 'auto-mini'); }
-  renderTop(); renderLayers(); renderInspector(); renderHud();
+  refreshScopeLabels(); renderTop();
+  const el = $('#g6');
+  if (!graph) initGraph();
+  else if (el.clientWidth && el.clientHeight) graph.changeSize(el.clientWidth, el.clientHeight);
+  renderLayers(); renderInspector();
 }
 function closePanel() {
   STATE.panel = false;
   $('#panel').hidden = true; $('#chatView').classList.remove('has-panel');
+  dismissGraphSearch();
+  $('#graphActions').hidden = true;
   if ($('#app').classList.contains('auto-mini')) $('#app').classList.remove('mini', 'auto-mini');
-  renderTop();
+  refreshScopeLabels(); renderTop();
 }
-function applyPanelW() { $('#chatView').style.setProperty('--pw', (STATE.panelW * 100).toFixed(1) + '%'); }
+function applyPanelW() {
+  const fraction = STATE.panelW;
+  $('#chatView').style.setProperty('--pw', (fraction * 100).toFixed(1) + '%');
+  $('#resizer').setAttribute('aria-valuenow', Math.round(fraction * 100));
+}
 
 /* ---------- inspector ---------- */
 const citeNo = cid => { const A = STATE.active && STATE.active.A; const i = A ? A.chunks.indexOf(cid) : -1; return i >= 0 ? i + 1 : '·'; };
@@ -430,6 +466,7 @@ function renderInspector() {
     </div>
     <div class="ibody" id="ibody" role="tabpanel" aria-labelledby="tab-${STATE.tab}">${STATE.inspOpen ? inspBody(A) : ''}</div>`;
   renderHud();
+  renderGraphActions();
 }
 function inspBody(A) {
   if (STATE.tab === 'detail') {
@@ -437,6 +474,8 @@ function inspBody(A) {
     if (!s || !s.kind || s.kind === 'path' || s.kind === 'chunk') {
       if (s && s.kind === 'path') return `<div class="detail solo">${pathDetail(s.id)}</div>`;
       if (s && s.kind === 'chunk') return `<div class="detail solo">${chunkDetail(s.id)}</div>`;
+      const context = answerContext(A);
+      if (context) return `<div class="detail solo answer-context">${context}</div>`;
       return `<div class="empty">${I('scan', 'l')}<p>点击回答里的彩色实体、画布上的节点或关系，<br>这里会显示它的属性、关系和原文片段。</p></div>`;
     }
     return `<div class="detail solo">${s.kind === 'concept' ? conceptDetail(s.id) : s.kind === 'edge' ? edgeDetail(s.id) : nodeDetail(s.id)}</div>`;
@@ -446,10 +485,12 @@ function inspBody(A) {
     const sel = A.paths.includes(STATE.selPath) ? STATE.selPath : A.paths[0];
     return `<div class="split"><div class="rlist" role="listbox" aria-label="推理路径">${A.paths.map((pid, i) => {
       const p = PATHS[pid], last = p.nodes[p.nodes.length - 1];
-      return `<button class="rec${pid === sel ? ' on' : ''}" role="option" aria-selected="${pid === sel}" data-act="path" data-id="${pid}"><span class="rn mono">${pathNo(pid)}</span><span class="rt"><b>${p.title ? `${esc(p.title)} · ${esc(N[p.nodes[0]].name)} → ${esc(N[last].name)}` : `${esc(N[p.nodes[1]].name)} → ${esc(N[last].name)}`}</b><small>${p.nodes.length} 个节点 · ${p.chunks.length} 段证据${p.fresh ? ' · 新增' : ''}</small></span></button>`;
+      const source = !A.cited?.size ? '' : (p.chunks.some(cid=>A.cited.has(cid)) ? ' · 回答已引用' : ' · 相关检索');
+      return `<button class="rec${pid === sel ? ' on' : ''}" role="option" aria-selected="${pid === sel}" data-act="path" data-id="${pid}"><span class="rn mono">${pathNo(pid)}</span><span class="rt"><b>${p.title ? `${esc(p.title)} · ${esc(N[p.nodes[0]].name)} → ${esc(N[last].name)}` : `${esc(N[p.nodes[1]].name)} → ${esc(N[last].name)}`}</b><small>${p.nodes.length} 个节点 · ${p.chunks.length} 段证据${source}${p.fresh ? ' · 新增' : ''}</small></span></button>`;
     }).join('')}</div><div class="detail">${pathDetail(sel)}</div></div>`;
   }
   const sel = A.chunks.includes(STATE.selChunk) ? STATE.selChunk : A.chunks[0];
+  if (A.chunks.length===1 && CHUNKS[sel]) return `<div class="detail solo">${chunkDetail(sel)}</div>`;
   return `<div class="split"><div class="rlist" role="listbox" aria-label="原文证据">${A.chunks.map((cid, i) => {
     const c = CHUNKS[cid];
     if (!c) return '<span class="muted sm">原文件已删除</span>';
@@ -471,7 +512,7 @@ function nodeDetail(id) {
   const inPaths = A ? A.paths.filter(p => PATHS[p].nodes.includes(id)) : [];
   const chunks = Object.values(CHUNKS).filter(c => c.ents && c.ents.includes(id)).map(c => c.id);
   const props = { ...n.props };
-  const rule = n.type === 'rule' && n.props?.条件 ? `<div class="rulebox"><div><span>如果</span>${esc(n.props.条件)}</div><div class="ok"><span>通过</span>${esc(n.props.通过)}</div><div class="no"><span>否则</span>${esc(n.props.不通过)}</div><small>${I('hex', 's')}规则在行动执行之前判定 · ${esc(n.props.判定时机)}</small></div>` : '';
+  const rule = ruleConditions(n);
   if (rule) ['条件', '通过', '不通过', '判定时机'].forEach(k => delete props[k]);
   return `<div class="dhead" style="--ec:${t.color}">${shapeMark(n.type, 'big')}<h3>${esc(n.name)}</h3><span class="chip">${t.name}</span><span class="chip ghost">L0 实例层</span>${n.proposed && !STATE.committed.has(id) ? '<span class="chip lime">待确认</span>' : ''}</div>
     <button class="uplink" data-act="concept" data-id="${conceptOf(n)}">${I('up', 's')}所属概念<span class="ctag t-${n.type}"><i></i>${esc(N[conceptOf(n)]?.name || t.name)}</span><span class="muted">在本体层查看定义与同类实例</span></button>
@@ -502,7 +543,7 @@ function edgeDetail(eid) {
   return `<div class="dhead"><h3 class="relh"><button class="dotname big" data-act="ent" data-id="${s.id}" style="--ec:${TYPES[s.type].color}">${esc(s.name)}</button><span class="rl">—${esc(e.label)}→</span><button class="dotname big" data-act="ent" data-id="${t.id}" style="--ec:${TYPES[t.type].color}">${esc(t.name)}</button></h3><span class="chip">关系</span>${e.proposed && !STATE.committed.has(eid) ? '<span class="chip lime">待确认</span>' : ''}</div>
     ${sc ? `<p class="def">符合本体层关系模式：${conceptTag(sc.source)} —${esc(sc.label)}→ ${conceptTag(sc.target)}</p>` : ''}
     ${inPaths.length ? `<section><h4>所在路径</h4>${inPaths.map(p => `<button class="pathline" data-act="path" data-id="${p}"><span class="mono">路径 ${pathNo(p)}</span>${esc(pathLabel(p))}${I('right', 's')}</button>`).join('')}</section>` : ''}
-    <section><h4>原文证据 <span class="mono muted">${(e.chunks || []).length}</span></h4>${(e.chunks || []).length ? chunkCards(e.chunks) : `<p class="muted sm">${e.quiet ? '这条关系来自本体层对环节顺序的定义，没有单独的原文片段。' : '暂无原文证据。'}</p>`}</section>`;
+    <section><h4>原文证据 <span class="mono muted">${(e.chunks || []).length}</span></h4>${(e.chunks || []).length ? chunkCards(e.chunks) : `<p class="muted sm">${e.quiet ? '这条关系来自本体层对环节顺序的定义，没有单独的原文片段。' : '这条关系记录在本体中，未关联单独的原文片段。'}</p>`}</section>`;
 }
 function pathDetail(pid) {
   const p = PATHS[pid];
@@ -528,6 +569,7 @@ function chunkDetail(cid) {
   const paths = inAnswer ? STATE.active.A.paths.filter(id => PATHS[id].chunks.includes(cid)) : [];
   return `<div class="dhead"><span class="cite big">${citeNo(cid)}</span><h3 class="ell">${esc(c.docName)}</h3></div>
     <p class="loc mono">第 ${c.page} 页 · §${esc(c.section)} · 片段 ${esc(c.id)}</p>
+    ${inAnswer ? ratioCheck(text) : ''}
     <blockquote class="doc">${c.before ? esc(c.before) + ' ' : ''}${passage}${c.after ? ' ' + esc(c.after) : ''}</blockquote>
     ${paths.length ? `<section><h4>本回答的路径</h4>${paths.map(id => `<button class="rel" data-act="path" data-id="${esc(id)}">${esc(pathLabel(id))}</button>`).join('')}</section>` : ''}
     <section><h4>支撑的关系 <span class="mono muted">${sup.length}</span></h4><div class="rels">${sup.map(e => `<button class="rel" data-act="edge" data-id="${e.id}"><span class="dotname" style="--ec:${TYPES[N[e.source].type].color}">${esc(N[e.source].name)}</span><span class="rl">—${esc(e.label)}→</span><span class="dotname" style="--ec:${TYPES[N[e.target].type].color}">${esc(N[e.target].name)}</span>${I('right', 's')}</button>`).join('') || '<p class="muted sm">这个片段提到了相关对象，但对应关系还没有进入本体。</p>'}</div></section>
@@ -549,6 +591,8 @@ function addTurn(q, kind, o = {}) {
   const c = o.chat || curChat();
   const id = 't' + uid();
   const turn = { id, q, kind, ds: o.ds || c.scope, agent: o.agent || null, via: o.via || null };
+  const agent=AGENT(turn.agent);
+  if(agent?.method){turn.agentVersion=agent.version;turn.method=agent.method;}
   c.turns.push(turn);
   titleChat(c, o.title || q);
   if (c.id === STATE.chatId) placeComposer();

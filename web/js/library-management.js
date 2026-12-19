@@ -1,21 +1,40 @@
 const ontologyMemberships = new Map(), foldedGroups = new Set();
 let ontologyFilter='';
-function ontologyProjects(o) {
+function ontologyProjects(o, sources) {
   const manual=ontologyMemberships.get(o.id);
-  return manual ?? [...new Set(DOCS.filter(d=>d.onts.includes(o.id)).flatMap(projectIds))];
+  return manual ?? [...new Set((sources ?? DOCS.filter(d=>d.onts.includes(o.id))).flatMap(projectIds))];
 }
 function ontologyGroups(rowHTML) {
-  const groups=new Map([...PROJECTS.map(p=>[p.id,{name:p.name,rows:[]}]),['',{name:'无归属',rows:[]}]]);
-  for(const o of ONTS){
-    const ids=ontologyProjects(o).filter(id=>groups.has(id));
-    for(const id of ids.length?ids:[''])groups.get(id).rows.push(o);
+  const groups = new Map(PROJECTS.map(p=>[p.id, {name:p.name,rows:[]}]));
+  groups.set('', {name:'未归属项目',rows:[]});
+  const term = ontologyFilter.trim().toLowerCase();
+  const ids = new Set();
+  for (const o of ONTS) {
+    const parents = ontologyProjects(o).filter(id=>groups.has(id));
+    for (const id of parents.length ? parents : ['']) {
+      const group = groups.get(id);
+      if (term && ![o.name,group.name].some(name=>name.toLowerCase().includes(term))) continue;
+      group.rows.push(o);
+      ids.add(o.id);
+    }
   }
-  const needle=ontologyFilter.trim().toLowerCase();
-  return [...groups].map(([id,g])=>{
-    const rows=g.rows.filter(o=>!needle||o.name.toLowerCase().includes(needle)||g.name.toLowerCase().includes(needle));
-    if(needle&&!rows.length)return '';
-    return `<details class="ont-group" data-group="${esc(id)}" ${needle||!foldedGroups.has(id)?'open':''}><summary>${I('folder','s')}<b>${esc(g.name)}</b><small>${rows.length}</small></summary>${rows.map(rowHTML).join('')||'<p class="muted sm">暂无本体</p>'}</details>`;
+  const tree = [...groups].map(([id,g])=>{
+    if (!g.rows.length) return '';
+    return `<details class="ont-group" data-group="${esc(id)}" ${term || !foldedGroups.has(id) ? 'open' : ''}>
+      <summary>${I('folder','s')}<b>${esc(g.name)}</b><small>${g.rows.length}</small></summary>
+      ${g.rows.map(rowHTML).join('')}</details>`;
   }).join('');
+  return `<div class="catalog-summary"><span>${term ? '搜索结果' : '按项目分组'}</span>
+    <span>${term ? '匹配 '+ids.size+' 个本体' : groups.get('').rows.length+' 个未归属'}</span></div>
+    ${tree || '<p class="catalog-empty">未找到匹配的本体或项目</p>'}`;
+}
+function ontologyMenu(anchor) {
+  const id = esc(anchor.dataset.id);
+  $('#menu').innerHTML = `<button class="mi" data-act="ontology-name" data-id="${id}">${I('edit','s')}修改名称</button>
+    <button class="mi" data-act="ont-agent" data-id="${id}">${I('chat','s')}在新对话中更新正式版</button>
+    <button class="mi" data-act="ont-projects" data-id="${id}">${I('folder','s')}管理项目归属</button>
+    <div class="mrule"></div><button class="mi destructive" data-act="remove-ontology" data-id="${id}">${I('trash','s')}删除本体</button>`;
+  showMenu(anchor);
 }
 function fileProjectMenu(b){
   const doc=docById(b.dataset.id),menu=$('#menu');
@@ -31,7 +50,7 @@ async function saveRowProjects(b){
 function ontologyMetadata(o){
   const manual=ontologyMemberships.get(o.id);
   modal('管理本体归属',`<form id="ont-project-form" data-id="${esc(o.id)}"><label class="field"><span>归属方式</span><select name="mode">${options([['auto','跟随来源文件'],['manual','手动选择项目']],manual==null?'auto':'manual')}</select></label>${projectChecks(ontologyProjects(o))}
-  <p class="muted sm">手动选择时可多选，留空归入「无归属」。</p><div class="pacts"><button class="tbtn primary">保存</button></div></form>`);
+  <p class="muted sm">手动选择时可多选，留空归入「未归属项目」。</p><div class="pacts"><button class="tbtn primary">保存</button></div></form>`);
   const f=$('#ont-project-form');const toggle=()=>{f.querySelector('fieldset').disabled=f.elements.mode.value==='auto';};toggle();f.elements.mode.onchange=toggle;
 }
 function renameOntology(o){
@@ -66,7 +85,7 @@ document.addEventListener('submit',async e=>{
         for(const [key,n] of wikiNotes)if(n.project===id)wikiNotes.delete(key);
         clearFileFilters();library.view='projects';
       }else{
-        drafts.delete(id);STATE.conceptSel=null;STATE.active=null;STATE.ontSel=null;
+        drafts.delete(id);modelSessions.delete(id);ontologyQuestions.delete(id);STATE.conceptSel=null;STATE.active=null;STATE.ontSel=null;
       }
       await refresh(false,f.dataset.kind==='project'?id:null);
       if(f.dataset.kind==='project')for(const c of CHATS)if(c.project===id)c.project=null;

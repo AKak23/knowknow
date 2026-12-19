@@ -1,10 +1,11 @@
 """Scope-bound graph traversal and evidence retrieval, merged using KnowKnow RRF."""
 import re
 from collections import Counter, defaultdict, deque, namedtuple
-from math import log
-from . import vector_index, synthesis
+from math import fsum, log
+from . import vector_index, synthesis, evidence, policy_retrieval
+from .business_terms import abbreviated_names
 from .graph_query import grounded_routes
-from .store import published, document, project_documents
+from .store import published, project_documents
 from .knowknow_engine.fusion import rrf_fuse, dedupe_by_doc
 
 Hit = namedtuple('Hit','chunk_id rank')
@@ -25,7 +26,7 @@ def mentions(node, text):
             continue
         if not ENTITY_CODE.search(label) and label.casefold() in text.casefold():
             return True
-        if '家庭宽带' in label and label.replace('家庭宽带','家宽') in text:
+        if any(alias in text for alias in abbreviated_names(label)):
             return True
         if codes is None:
             codes = set(ENTITY_CODE.findall(text.casefold()))
@@ -39,14 +40,26 @@ def terms(text):
     return {t for p in pieces for t in ([p] if p.isascii() or len(p)<2 else [p[i:i+2] for i in range(len(p)-1)])}
 
 
+def lexical_scorer(question, texts):
+    """Shared by project baselines and scoped QA. Stable across Python hash seeds."""
+    q = terms(question)
+    words = {key: terms(text) for key, text in texts.items()}
+    df = Counter(t for ts in words.values() for t in ts)
+    weights = {t: 1 + log((len(words)+1)/(df[t]+1)) for t in q}
+
+    def relevance(ws):
+        return fsum(weights[t] for t in ws & q)
+
+    return {key: relevance(ws) for key, ws in words.items()}, relevance
+
+
 def search_one(db, owner, question, dense=None, weights=None, snapshot=None):
     dense = dense or {}
     info,g = snapshot or published(db,owner)
     nodes={n['id']:n for n in g['instances']}
     chunks, sources, texts, paths = {}, {}, {}, {}
     for key in g['docs']:
-        d=document(db,key)
-        for c in d['chunks']:
+        for c in evidence.chunks(db,g,key):
             k=c['id']
             chunks[k]=c
             sources[k]=Source(key)
@@ -65,12 +78,7 @@ def search_one(db, owner, question, dense=None, weights=None, snapshot=None):
                 code_hits.update(k for k in n.get('chunks',[]) if k in chunks)
         if not code_hits:
             return [],info
-    q=terms(question)
-    words={k:terms(v) for k,v in texts.items()}
-    df=Counter(t for ts in words.values() for t in ts)
-    def relevance(ws):
-        return sum(1+log((len(words)+1)/(df[t]+1)) for t in ws & q)
-    lexical={k:relevance(ws) for k,ws in words.items()}
+    lexical, relevance = lexical_scorer(question, texts)
     edges=g['edges']
     anchors=[n['id'] for n in nodes.values() if mentions(n,question)]
     if not anchors and re.search('异同|比较|对比|共同',question):
@@ -183,14 +191,6 @@ def search_one(db, owner, question, dense=None, weights=None, snapshot=None):
     return results, info
 
 
-def trial(db, body):
-    from . import ontology
-    def snapshot(conn, info, graph, title, diff):
-        return dict(info, version=1), graph
-    info, graph = ontology.material_change(db, body, writer=snapshot)
-    return query(db, dict(scopes=[info['id']], question=body['question']), {info['id']:(info,graph)})
-
-
 def query(db, body, snapshots=None):
     q=body['question'].strip()
     scopes=list(dict.fromkeys(body['scopes']))
@@ -202,18 +202,52 @@ def query(db, body, snapshots=None):
     model_graph=False
     cfg = vector_index.config()
     notices = []
+    selected = {}
     for owner in scopes:
         snapshot=(snapshots or {}).get(owner) or published(db,owner)
+        selected[owner]=snapshot
         _,graph=snapshot
         try:
-            dense = vector_index.search(db,graph['docs'],q,cfg)
+            dense = vector_index.search(db,graph['docs'],q,cfg,manifest=graph.get('evidence'))
         except vector_index.VectorError as err:
             dense = {}
             notices.append(str(err))
         hits,info=search_one(db,owner,q,dense,cfg['weights'],snapshot)
         versions[owner]=info['version']
         codes=identifiers(q)
-        if codes and not hits:
+        # Hand-entered and imported links have no implied documentary support. Return them
+        # as reviewed facts separately from retrieval paths and original quotes.
+        nodes = {n['id']: n for n in graph['instances']}
+        types = {c['id']: c['name'] for c in graph['concepts']}
+        # Imported records may be the only available evidence. An exact equipment
+        # code can identify one even when the display name omits that code.
+        imported_matches = set()
+        if codes and info.get('imported'):
+            for node in nodes.values():
+                labels = [node['name'], *node.get('aliases', [])]
+                labels.extend(str(value) for k,value in node.get('props',{}).items()
+                              if re.search(r'编号|编码|标识|^(?:id|code)$',k,re.I))
+                if any(identifiers(label) & codes for label in labels):
+                    imported_matches.add(node['id'])
+        for edge in graph['edges']:
+            if not (edge.get('manual') or edge.get('imported')):
+                continue
+            a, b = nodes[edge['source']], nodes[edge['target']]
+            for left, right in ((a,b), (b,a)):
+                if codes and info.get('imported'):
+                    if left['id'] not in imported_matches:
+                        continue
+                elif not mentions(left, q):
+                    continue
+                if not (edge['label'] in q or right['name'] in q or
+                        types.get(right.get('concept'), '_missing_') in q or
+                        re.search('关联|关系|相关|记录|连接', q)):
+                    continue
+                fields.append(dict(owner=owner, node=left['id'], name=left['name'], kind='instance',
+                                   key=edge['label'] if left is a else '反向 · '+edge['label'],
+                                   value=right['name'], edited=bool(edge.get('manual')), chunks=[]))
+                break
+        if codes and not hits and not imported_matches and not any(n.get('editedProps') and mentions(n, q) for n in nodes.values()):
             continue
         model_graph |= info.get('engine')=='evidence_first'
         evidence_fields = []
@@ -226,9 +260,7 @@ def query(db, body, snapshots=None):
             if refs:
                 evidence_fields.append((item,refs))
         for n in graph['instances']:
-            if not mentions(n,q):
-                continue
-            if codes and not identifiers(n['name']) & codes:
+            if n['id'] not in imported_matches and (not mentions(n,q) or (codes and not identifiers(n['name']) & codes)):
                 continue
             for key,value in n.get('props',{}).items():
                 field=re.sub(r'（记录 \d+）·*$','',key)
@@ -256,7 +288,7 @@ def query(db, body, snapshots=None):
                 if c['attrs']:
                     add_field(c,'concept','属性','、'.join(c['attrs']),c.get('chunks',[]))
         if evidence_fields:
-            source={c['id']:(key,c) for key in graph['docs'] for c in document(db,key)['chunks']}
+            source={c['id']:(key,c) for key in graph['docs'] for c in evidence.chunks(db,graph,key)}
             seen={r['chunk'] for r in hits}
             for item,refs in evidence_fields:
                 item['chunks']=[k for k in refs if k in source]
@@ -296,11 +328,20 @@ def query(db, body, snapshots=None):
         if len(groups)==len(scopes):
             shared=set.intersection(*groups)
             summary.append('在命中路径中共同出现的实例有'+'、'.join(sorted(shared))+'。' if shared else '这些本体的命中路径中没有同名实例。')
-    return dict(results=results,versions=versions,fields=fields,summary=' '.join(summary),modelGraph=model_graph,vectorModel=cfg['model'],vectorNotice='；'.join(dict.fromkeys(notices)))
+    answer = dict(results=results, versions=versions, fields=fields, summary=' '.join(summary),
+                  modelGraph=model_graph, vectorModel=cfg['model'], vectorNotice='；'.join(dict.fromkeys(notices)))
+    return policy_retrieval.apply(db, q, selected, answer)
+
 
 def project_search(db, data):
     """The upstream search inspector compares dense, lexical and fused chunk rankings."""
     docs = project_documents(db,data['project'])
+    if not data.get('inspectLibrary'):
+        docs = evidence.published_documents(db, docs, data['project'])
+    return rank_documents(db, docs, data)
+
+
+def rank_documents(db, docs, data):
     question = data['question'].strip()
     limit = int(data.get('limit',8))
     if not question or len(question)>3000 or not 1<=limit<=30:
@@ -308,19 +349,34 @@ def project_search(db, data):
     cfg = dict(vector_index.config(),top_k=limit)
     notice = ''
     try:
-        dense = vector_index.search(db,list(docs),question,cfg)
+        manifest = {k: [c['id'] for c in d['chunks']] for k,d in docs.items()}
+        dense = vector_index.search(db,list(docs),question,cfg,manifest=manifest)
     except vector_index.VectorError as err:
         dense, notice = {}, str(err)
-    query_terms = terms(question)
-    words = {c['id']:terms(' '.join(c.get(k,'') for k in ('section','before','quote','text','after')))
+    texts = {c['id']: ' '.join(str(c.get(k, '')) for k in ('section','before','quote','text','after'))
              for d in docs.values() for c in d['chunks']}
-    counts = Counter(t for ts in words.values() for t in ts)
-    lexical = {k:sum(1+log((len(words)+1)/(counts[t]+1)) for t in ts & query_terms)
-               for k,ts in words.items()}
+    lexical, _ = lexical_scorer(question, texts)
     channels = {}
     for name,scores in [('dense',dense),('text',lexical)]:
         ordered = sorted((k for k in scores if scores[k]>0),key=lambda k:(-scores[k],k))[:limit]
         channels[name] = [dict(id=k,rank=i,score=scores[k]) for i,k in enumerate(ordered,1)]
     blend = rrf_fuse({name:[Hit(r['id'],r['rank']) for r in rows] for name,rows in channels.items()},cfg['weights'])
-    fused = [dict(id=k,rank=i,score=blend[k]) for i,k in enumerate(sorted(blend,key=blend.get,reverse=True)[:limit],1)]
+    fused = [dict(id=k,rank=i,score=blend[k]) for i,k in enumerate(sorted(blend,key=lambda k:(-blend[k], k))[:limit],1)]
     return dict(channels=channels,fused=fused,notice=notice)
+
+
+def compare_published(db, data):
+    """Compare rankings over one version's evidence. Never expand to the project."""
+    owner = data['owner']
+    info, graph = published(db, owner, data['version'])
+    docs = {k: dict(chunks=evidence.chunks(db, graph, k)) for k in graph['docs']}
+    ranking = rank_documents(db, docs, dict(question=data['question'], limit=vector_index.config()['top_k']))
+    body = dict(question=data['question'], scopes=[owner])
+    def ids(snapshot):
+        rows = query(db, body, {owner: (info, snapshot)})['results']
+        return list(dict.fromkeys(hit['chunk'] for hit in rows))[:3]
+    return dict(version=info['version'], notice=ranking['notice'],
+                text=[r['id'] for r in ranking['channels']['text'][:3]],
+                dense=[r['id'] for r in ranking['channels']['dense'][:3]],
+                rrf=[r['id'] for r in ranking['fused'][:3]],
+                graph=ids(dict(graph, policies=[])), ontology=ids(graph))

@@ -2,7 +2,7 @@
 import json
 import re
 
-from . import retrieval, store
+from . import policy_query, retrieval, store
 
 
 REFERENCE = re.compile(r'它(?:们)?|上述|上(?:一|面)(?:条|轮|个|项|的)?|刚才|前者|后者|这些|其中|^那|继续|具体(?:呢|点|说|说明)|详细(?:点|说明|说)|(?:用|按|整理成|做成).{0,5}表格|呢[？?]?$')
@@ -37,6 +37,13 @@ def prepare(db, request, private):
         if len(history) == 3:
             break
     history.reverse()
+    if last_answer.get('metric') and re.search('可装|全部需求|环比|上月|本月|同比', question) and '交付率' not in question:
+        prior = last_answer.get('contextQuery') or history[-1]['question']
+        return (prior+' '+question)[-3000:], history
+    decision = last_answer.get('policyDecision')
+    if isinstance(decision, dict) and isinstance(decision.get('context'), dict):
+        expanded = policy_query.follow_up(question, decision['context'], graphs)
+        return (expanded if expanded and len(expanded) <= 3000 else question), history
     if not history or not REFERENCE.search(question):
         return question, history
 

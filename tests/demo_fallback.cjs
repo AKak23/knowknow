@@ -11,7 +11,7 @@ const {once} = require('node:events');
   const cfg=path.join(tmp,'model.json');
   fs.writeFileSync(cfg,JSON.stringify({base_url:'http://127.0.0.1:1/v1',model:'offline-test'}));
   const proc=spawn('python3',['-u','run.py','--with-demos','--port','0','--data-dir',tmp],
-    {cwd:path.resolve(__dirname,'..'),env:{...process.env,KNOWKNOW_MODEL_CONFIG:cfg},stdio:['ignore','pipe','pipe']});
+    {cwd:path.resolve(__dirname,'..'),env:{...process.env,KNOWKNOW_VECTOR_CONFIG:'/dev/null',KNOWKNOW_ONTOLOGY_URL:'',KNOWKNOW_MODEL_CONFIG:cfg},stdio:['ignore','pipe','pipe']});
   let browser;
   try {
     const url=await new Promise((ok,fail)=>{
@@ -85,24 +85,21 @@ const {once} = require('node:events');
     const chat=await page.evaluate(()=>curChat().id);
     const api=await browser.newContext();
     await page.close();
-    let created;
-    const deadline=Date.now()+180000;
-    do {
-      const library=await (await api.request.get(url+'api/catalog')).json();
-      created=library.ontologies.find(o=>o.name==='家庭宽带本体');
-      if(created){
-        const graph=library.graphs[created.id];
-        assert.ok(!library.graphs.o1);
-        assert.ok(builds[0].docs.every(id=>graph.docs.includes(id)));
-        assert.deepEqual(graph.instances.map(n=>[n.name,n.u,n.v]),template.instances.map(n=>[n.name,n.u,n.v]));
-        assert.equal(graph.edges.length,template.edges.length);
-        break;
-      }
-      await new Promise(resolve=>setTimeout(resolve,200));
-    } while(Date.now()<deadline);
-    assert.ok(created);
     const reopened=await api.newPage();
     await reopened.goto(url+'?chat='+chat);
+    await reopened.locator('.lead:visible',{hasText:'待核对'}).waitFor({timeout:180000});
+    const pending=await (await api.request.get(url+'api/catalog')).json();
+    assert.ok(!pending.ontologies.some(o=>o.name==='家庭宽带本体'));
+    await reopened.locator('[data-act=commit-turn]:visible').click();
+    await reopened.locator('.turn:visible [data-act=browse]').waitFor();
+    const library=await (await api.request.get(url+'api/catalog')).json();
+    const created=library.ontologies.find(o=>o.name==='家庭宽带本体');
+    assert.ok(created);
+    const graph=library.graphs[created.id];
+    assert.ok(!library.graphs.o1);
+    assert.ok(builds[0].docs.every(id=>graph.docs.includes(id)));
+    assert.deepEqual(graph.instances.map(n=>[n.name,n.u,n.v]),template.instances.map(n=>[n.name,n.u,n.v]));
+    assert.equal(graph.edges.length,template.edges.length);
     await reopened.locator('.turn:visible [data-act=browse]').click();
     await reopened.waitForFunction(id=>CUR_DS===id && STATE.panel,created.id);
     await reopened.locator('.turn:visible [data-act=use-ont]').click();
@@ -122,7 +119,9 @@ const {once} = require('node:events');
     await reopened.locator('#q').press('Enter');
     const turn = reopened.locator('.turn:visible').last();
     await turn.getByText(/关联的支撑系统有资源管理系统/).first().waitFor();
-    await turn.locator('.cite').first().click();
+    await turn.locator('.answer-evidence summary').waitFor();
+    if (!await turn.locator('.cite:visible').count()) await turn.locator('.answer-evidence summary').click();
+    await turn.locator('.cite:visible').first().click();
     await reopened.locator('#ibody [data-act=open-doc]').click();
     assert.match(await reopened.locator('.chunk.on mark').innerText(),/资源管理系统/);
     console.log('实际连接失败后，上传、已发布本体、推荐题、回答引用全部在同一页面完成');

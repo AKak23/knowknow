@@ -7,6 +7,8 @@
 <title>KnowKnow · 知识工程工作台</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%23FFFFFF'/%3E%3Cpath d='M7.5 4h12l-3 4.5H4.5z' fill='none' stroke='%237458C7' stroke-width='1.4'/%3E%3Cpath d='M7.5 14h12l-3 4.5H4.5z' fill='none' stroke='%23326AC5' stroke-width='1.4'/%3E%3Cpath d='M12 8.5V14' stroke='%23087869' stroke-width='1.6'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="/app.css">
+<link rel="stylesheet" href="/model.css">
+<link rel="stylesheet" href="/workbench.css">
 </head>
 <body>
 <div class="app" id="app">
@@ -23,12 +25,13 @@
 <div id="toast" role="status" aria-live="polite"></div>
 <div id="menu" role="menu" hidden></div>
 <dialog id="dlg"></dialog>
-<input type="file" id="file" hidden accept=".pdf,.docx,.pptx,.tsv,.md,.txt,.csv,.xlsx,.json">
+<input type="file" id="file" multiple hidden accept=".pdf,.docx,.pptx,.tsv,.md,.txt,.csv,.xlsx,.json">
 <div class="sr" id="live" aria-live="polite"></div>
 <script src="/vendor/g6.min.js"></script>
 <script src="/js/catalog.js"></script>
 <script src="/js/question-guides.js"></script>
 <script src="/js/graph.js"></script>
+<script src="/js/answer-context.js"></script>
 <script src="/js/shell.js"></script>
 <script src="/js/conversation.js"></script>
 <script src="/js/library.js"></script>
@@ -37,11 +40,27 @@
 <script src="/js/agents.js"></script>
 <script src="/js/schema.js"></script>
 <script src="/js/library-management.js"></script>
+<script src="/js/scope-routing.js"></script>
+<script src="/js/workspace.js"></script>
 <script src="/js/events.js"></script>
 <script src="/vendor/markdown-it.min.js"></script>
 <script src="/js/answer-markdown.js"></script>
 <script src="/js/service.js"></script>
 <script src="/js/chat-changes.js"></script>
+<script src="/js/attachment-intake.js"></script>
+<script src="/js/review-groups.js"></script>
+<script src="/js/build-reviews.js"></script>
 <script src="/js/workflows.js"></script>
+<script src="/js/model-link.js"></script>
+<script src="/js/model-canvas.js"></script>
+<script src="/js/model-agent.js"></script>
+<script src="/js/model-editor.js"></script>
+<script src="/js/file-operations.js"></script>
+<script src="/js/wiki-editor.js"></script>
+<script src="/js/agent-methods.js"></script>
+<script src="/js/batch-plan.js"></script>
+<script src="/js/guide.js"></script>
+<script src="/js/knowledge-tools.js"></script>
+<script src="/js/ontology-exchange.js"></script>
 <script src="/js/start.js"></script>
 </body></html>

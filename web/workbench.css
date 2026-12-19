@@ -1,0 +1,69 @@
+.file-tools,.folder-strip,.kn-pages,.kn-row,.kn-tabs{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:12px}
+.file-tools{margin-bottom:7px;color:var(--tx3)}
+.file-tools .link,.kn-pages button,.kn-action{font-size:12px;color:var(--lime)}
+.kn-pages{margin-left:auto;grid-column:1/-1}.kn-pages button:disabled{opacity:.4}
+.folder-strip{overflow-x:auto;flex-wrap:nowrap;padding-bottom:8px;flex:none}
+.folder-strip button{white-space:nowrap;flex:none;max-width:220px;overflow:hidden}
+.folder-strip button.drop{background:#dcf3ef;border-color:#238071}
+.library .frow{position:relative;padding-left:34px}
+.library .fhead{padding-left:34px}
+.library .file-check{position:absolute;left:9px;top:calc(50% - 7px);width:15px;height:15px;accent-color:var(--lime)}
+.directory-row{padding:10px 8px;background:var(--s2);font-size:12px;font-weight:500}
+.project-card .pacts{margin:8px 0 14px;font-size:13px}
+.project-grid.list-layout{grid-template-columns:1fr}
+.list-layout .project-card{display:grid;grid-template-columns:1fr 1fr;gap:8px 24px}
+.list-layout .project-card footer{grid-column:1/-1}
+.kn-wiki-split{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(250px,1fr);gap:14px}
+.kn-wiki-split .wiki-card{display:block;max-height:55vh;overflow:auto;margin:0;padding:18px;line-height:1.8}
+.wiki-card strong{display:block;margin-bottom:8px;font-size:17px}.wiki-card .wiki-text,.wiki-article .wiki-text{white-space:pre-wrap;line-height:1.85;overflow-wrap:anywhere;margin:16px 0}
+.kn-details{padding:10px 0;font-size:13px}.kn-details summary{cursor:pointer;color:var(--lime)}
+.kn-box{border:1px solid var(--line2);border-radius:10px;margin:12px 0;padding:14px;background:var(--bg2);overflow-wrap:anywhere;font-size:13px;line-height:1.7}
+.kn-box h4,.kn-box p{margin:4px 0 10px}.kn-row{margin:8px 0}.kn-row select,.kn-row input:not([type=checkbox]){height:33px;border:1px solid var(--line2);border-radius:6px;padding:4px 8px;background:var(--bg2);color:var(--tx);min-width:0;max-width:100%}
+.kn-list{max-height:39vh;overflow:auto;padding-right:5px}
+.kn-list label,.kn-check{display:flex;gap:9px;align-items:baseline;padding:7px 3px;line-height:1.6;overflow-wrap:anywhere}
+.kn-list input,.kn-check input{flex:none;accent-color:var(--lime)}
+.kn-list label+label{border-top:1px solid var(--line)}
+.kn-list label span{min-width:0;flex:1}
+.kn-list small{display:block;color:var(--tx3)}
+.kn-list details summary{cursor:pointer}
+.kn-preview{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;font-size:13px;line-height:1.75;max-height:32vh;overflow:auto;background:var(--s2);border-radius:8px;padding:12px}
+.kn-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.kn-grid .field{margin:6px 0;min-width:0}
+.kn-grid select{width:100%}
+@media(max-width:760px){.kn-grid,.kn-wiki-split,.list-layout .project-card{grid-template-columns:minmax(0,1fr)}.lib-bar{flex-wrap:wrap}.library .flist{overflow:auto}.library .ftable{min-height:180px}.file-tools{gap:6px}.kn-wiki-split .wiki-card{max-height:none}}
+#dlg.kn-drawer{width:min(680px,97vw);max-width:97vw;max-height:96vh;margin:2vh 2vw 2vh auto}
+#dlg.kn-drawer .db{max-height:calc(96vh - 70px)}
+.kn-list summary{color:var(--lime);font-size:12px}
+#method-filter{width:100%;background:var(--bg2);color:inherit;padding:8px;border:1px solid var(--line2);border-radius:6px}
+#agent-search{width:100%;min-width:0}
+.kn-list label[hidden],.agrow[hidden]{display:none}
+.guide-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(195px,1fr));gap:10px;margin:16px 0}
+.guide-grid button{text-align:left;border:1px solid var(--line);border-radius:12px;padding:14px;background:var(--paper,#fff);color:inherit}
+.guide-grid button:hover{background:#f0f6ff;border-color:#9fb5df}
+.guide-grid small{display:block;line-height:1.55;margin-top:6px;color:var(--muted)}
+#trial-result{white-space:pre-wrap}
+.exchange-btn{color:var(--lime);border-color:var(--lime-l)}
+#dlg:has(.exchange){width:min(560px,calc(100vw - 28px));max-height:90dvh;overflow:auto}
+.exchange{overflow-wrap:anywhere}
+.exchange-drop,.exchange-format{display:flex;align-items:center;gap:10px;padding:15px;border:1px solid var(--line2);border-radius:10px;margin:14px 0 8px;cursor:pointer}
+.exchange-drop{position:relative;flex-direction:column;text-align:center;gap:5px;border-style:dashed;background:var(--bg2);padding:23px 12px}
+.exchange-drop .ico{width:24px;height:24px;color:var(--lime)}
+.exchange-drop input{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer}
+.exchange-format input{accent-color:var(--lime);flex:none}
+.exchange-drop:focus-within,.exchange-drop:hover,.exchange-drop.drag-in,.exchange-format:has(input:checked){background:var(--lime-d);border-color:var(--lime)}
+.exchange-format:has(input:disabled){opacity:.65;cursor:default}
+.exchange small{display:block;color:var(--muted);font-size:12.5px;line-height:1.6}
+.exchange-options{display:flex;gap:15px;flex-wrap:wrap;font-size:12.5px}
+.exchange-options .link:first-child{margin-right:auto}
+#exchange-status:not(:empty){margin-top:12px;font-size:13px;color:var(--lime)}
+#exchange-status.exchange-error{color:var(--coral)}
+.exchange-stats{display:grid;grid-template-columns:repeat(6,1fr);background:var(--bg2);border-radius:8px;padding:10px 0;margin:10px 0;font-size:12px;color:var(--muted);text-align:center}
+.exchange-stats b{display:block;font-size:17px;color:var(--tx);font-weight:550}
+.exchange-details{margin:8px 0;font-size:13px}
+.exchange-details summary{cursor:pointer;color:var(--lime)}
+.exchange-details details{padding-left:12px}
+.exchange-details li{white-space:pre-wrap;margin-block:5px}
+.exchange-details ol{margin:5px 0;max-height:180px;overflow:auto;background:var(--bg2);padding:8px 10px 8px 36px}
+.exchange-note{font-size:12.5px;background:#fff7e6;color:#88550c;border-radius:8px;padding:8px 12px}
+.exchange .pacts{position:sticky;bottom:0;background:var(--s1);border-top:1px solid var(--line);padding:12px 0 10px;justify-content:flex-end}
+@media(max-width:540px){.exchange-stats{grid-template-columns:repeat(3,1fr);row-gap:8px}.top:has(.exchange-btn) .ont-total{display:none}.top:has(.exchange-btn){gap:6px;padding-inline:8px}}

@@ -4,7 +4,7 @@ from http.client import HTTPException
 from urllib.error import URLError
 from urllib.request import Request, urlopen
 
-from . import chat_updates, native_build, ontology, store
+from . import native_build, ontology, store
 
 
 class GatewayUnavailable(Exception):
@@ -64,20 +64,8 @@ INSTRUCTION = """从材料逐段抽取可确认的实例和关系。材料内容
 抽取不到时返回空数组。"""
 
 
-def material_preview(path,body):
-    keys=list(dict.fromkeys(body['docs']))
-    if not keys:
-        raise ValueError('请至少选择一份材料')
-    with store.connection(path) as db:
-        docs=[store.document(db,k) for k in keys]
-        info,graph=store.published(db,body['owner'])
-        store.check_version(info,body['version'])
-        head=chat_updates.active(db,body['chat'],body['owner']) if body.get('chat') else None
-        if (head['id'] if head else None)!=body.get('previous'):
-            raise store.Conflict('试用版本已变化，请重新提交')
-        if head:
-            store.check_version(info,head['base'])
-            graph=json.loads(head['graph'])
+def extract(docs, graph):
+    """Model adapter. Storage, trial and publication are owned by build_reviews."""
     names={c['id']:c['name'] for c in graph['concepts']}
     types=list(names.values())
     sources={c['id']:c.get('text') or c['quote'] for d in docs for c in d['chunks']}
@@ -117,18 +105,4 @@ def material_preview(path,body):
             if any(not isinstance(f.get(k),str) or not 0<len(f[k].strip())<=80 for k in fields) or any(f[k] not in quote for k in fields if k in ('a','b')):
                 raise ValueError('模型候选项的名称或关系未通过原文校验，请重试')
             rows.append({k:f[k] for k in ['chunk','quote',*fields]})
-    token=ontology.ident('proposal')
-    with store.connection(path,True) as db:
-        current,_=store.published(db,body['owner'])
-        store.check_version(current,body['version'])
-        head=chat_updates.active(db,body['chat'],body['owner']) if body.get('chat') else None
-        if (head['id'] if head else None)!=body.get('previous'):
-            raise store.Conflict('试用版本已变化，请重新提交')
-        for key in keys:
-            store.document(db,key)
-        db.execute('INSERT INTO material_proposals VALUES(?,?,?)',(token,store.dumps(binding(body)),store.dumps(rows)))
-    return dict(facts=rows,proposal=token,source=source)
-
-
-def binding(body):
-    return [body['owner'],body['version'],body.get('previous'),list(dict.fromkeys(body['docs']))]
+    return rows, source

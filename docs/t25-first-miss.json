@@ -1,0 +1,82 @@
+{
+  "fixture": "3325d079b358d2a8bcc7f7b75c7fbc0e869145c3c6982bf8156b25ea135f2b7a",
+  "metrics": {
+    "positive": 26,
+    "multi": 15,
+    "methods": {
+      "text": {
+        "first": 9,
+        "complete": 9,
+        "multi": 1,
+        "direct": 23,
+        "returned": 74
+      },
+      "dense": {
+        "first": 14,
+        "complete": 13,
+        "multi": 6,
+        "direct": 30,
+        "returned": 74
+      },
+      "rrf": {
+        "first": 10,
+        "complete": 11,
+        "multi": 4,
+        "direct": 28,
+        "returned": 74
+      },
+      "ontology": {
+        "first": 25,
+        "complete": 25,
+        "multi": 14,
+        "direct": 42,
+        "returned": 48
+      }
+    },
+    "failures": [
+      "v4/colloquial"
+    ]
+  },
+  "miss": {
+    "id": "colloquial",
+    "category": "语义",
+    "version": "v4",
+    "question": "2026年7月广西个人家宽啥时候算钱？",
+    "gold": [
+      "X2",
+      "G1"
+    ],
+    "primary": [
+      "X2"
+    ],
+    "expected": "resolved",
+    "rankings": {
+      "text": [
+        "N1",
+        "X2",
+        "X3"
+      ],
+      "dense": [
+        "G1",
+        "X2",
+        "N1"
+      ],
+      "rrf": [
+        "N1",
+        "X2",
+        "G1"
+      ],
+      "ontology": [
+        "N1",
+        "N2"
+      ]
+    },
+    "decision": {
+      "status": "ordinary",
+      "values": {},
+      "proof": [],
+      "literal": true,
+      "correct": false
+    }
+  }
+}

@@ -1,5 +1,5 @@
 /* WikiGraph.vue / WikiPanel.vue adapted for the local G6 workbench. */
-const wikiTypes={summary:['来源文件','#78abc7'],entity:['实体','#58cdb2'],concept:['概念','#9f92ee'],note:['项目笔记','#e6b567']};
+const wikiTypes={topic:['业务主题','#50b9a4'],summary:['来源文件','#78abc7'],entity:['实体','#58cdb2'],concept:['概念','#9f92ee'],note:['项目笔记','#e6b567']};
 let wikiView='graph', wikiCenter='', wikiDepth=1, wikiType='', wikiHide=false;
 let wikiData=null, wikiCanvas=null, wikiResize=null, wikiRoot=null, wikiQuery='';
 function disposeWikiGraph(){
@@ -31,15 +31,17 @@ function wikiText(text,page){
 }
 function wikiReader(){
   const all=[...wikiData.pages.values()], page=wikiData.pages.get(wikiSelection)||all[0];
-  const nav=Object.entries(wikiTypes).map(([k,[name]])=>{
-    const pages=all.filter(p=>p.page_type===k);
-    return pages.length?`<details open><summary>${name} · ${pages.length}</summary>${pages.map(p=>`<button class="wiki-item" data-act="wiki-page" data-id="${esc(p.slug)}" aria-current="${p===page}">${esc(p.title)}</button>`).join('')}</details>`:'';
+  const folders=[...new Set(all.map(p=>p.category).filter(Boolean))];
+  const nav=[...folders,...Object.values(wikiTypes).map(([name])=>name).filter(n=>!folders.includes(n))].map(name=>{
+    const pages=all.filter(p=>(p.category||wikiTypes[p.page_type][0])===name);
+    return pages.length?`<details open><summary>${esc(name)} · ${pages.length}</summary>${pages.map(p=>`<button class="wiki-item" data-act="wiki-page" data-id="${esc(p.slug)}" aria-current="${p===page}">${esc(p.title)}</button>`).join('')}</details>`:'';
   }).join('');
   let body='';
   if(page){
+    wikiSelection=page.slug;
     const links=ids=>ids.map(id=>wikiLink(id,wikiData.pages.get(id).title)).join(' · ');
     const backlinks=all.filter(p=>p.out_links.includes(page.slug)).map(p=>p.slug);
-    body=`<small>${wikiTypes[page.page_type][0]}</small><h2>${esc(page.title)}</h2><button class="tbtn sm" data-wiki="focus" data-id="${esc(page.slug)}">在图谱中展开</button> ${page.page_type==='note'?`<button class="tbtn sm" data-act="wiki-edit" data-id="${esc(page.slug)}">编辑笔记</button>`:''}<p class="wiki-text">${wikiText(page.content,page)}</p>`;
+    body=`<small>${wikiTypes[page.page_type][0]}</small><h2>${esc(page.title)}</h2><button class="tbtn sm" data-wiki="focus" data-id="${esc(page.slug)}">在图谱中展开</button> ${page.page_type==='note'?`<button class="tbtn sm" data-act="wiki-edit" data-id="${esc(page.slug)}">编辑笔记</button>`:''}${wikiRevisionPanel(page)}<p class="wiki-text">${wikiText(page.content,page)}</p>`;
     if(page.out_links.length)body+='<h4>链接到</h4>'+links(page.out_links);
     if(backlinks.length)body+='<h4>被引用于</h4>'+links(backlinks);
     const chunks=new Set(page.chunks);
@@ -47,7 +49,7 @@ function wikiReader(){
     for(const key of page.sources){
       const doc=docById(key);
       for(const c of doc?.chunks||[])if(chunks.has(c.id)){
-        if(page.page_type==='summary')body+=`<p>${wikiText(c.text||c.quote||'',page)}</p>`;
+
         body+=sourceButton(doc,c);
       }
     }
@@ -77,6 +79,7 @@ function wikiCard(id){
   if(!slot||!p)return;
   wikiSelection=id;
   slot.innerHTML=`<small>${wikiTypes[p.page_type][0]}</small><strong>${esc(p.title)}</strong><span>${p.sources.length} 份来源</span><button class="tbtn sm" data-act="wiki-page" data-id="${esc(id)}">打开页面</button><button class="tbtn sm" data-wiki="focus" data-id="${esc(id)}">只看关联</button>`;
+  slot.insertAdjacentHTML('beforeend',articleGraphPreview(p));
   if(!wikiCanvas)return;
   const neighbors=new Set([id]);
   for(const e of wikiCanvas.getEdges()){
@@ -104,7 +107,7 @@ function mountWikiGraph(model){
   wikiCanvas=chart;
   chart.data({nodes:model.nodes.map(p=>({id:p.slug,label:p.title.length>13?p.title.slice(0,12)+'…':p.title,
     size:14+Math.min(24,Math.sqrt(model.neighbors.get(p.slug).size)*4),style:{fill:wikiTypes[p.page_type][1],stroke:'#FFFFFF'}})),
-    edges:model.edges.map(e=>({...e,style:e.kind==='source'?{stroke:'#9EADB9',lineDash:[4,3]}:{stroke:'#688E8A',endArrow:true}}))});
+    edges:model.edges.map(e=>({...e,label:e.kind==='source'?'来源':'引用',labelCfg:{style:{fontSize:10,fill:'#607786'}},style:e.kind==='source'?{stroke:'#9EADB9',lineDash:[4,3]}:{stroke:'#688E8A',endArrow:true}}))});
   chart.once('afterlayout',()=>{if(wikiCanvas===chart){chart.fitView(28);
     // Keep nearby titles from painting over one another. Hover always shows the full title.
     const accepted=[], ctx=document.createElement('canvas').getContext('2d');ctx.font='11px sans-serif';
@@ -129,9 +132,10 @@ function drawWiki(){
   const model=visibleWiki(), opts=model.nodes.map(p=>`<option value="${esc(p.title)}">${wikiTypes[p.page_type][0]}</option>`).join('');
   wikiRoot.innerHTML=head+`<div class="wiki-controls"><form class="wiki-locate"><input aria-label="定位 Wiki 页面" list="wiki-titles" placeholder="按标题定位" value="${esc(wikiQuery)}"><datalist id="wiki-titles">${opts}</datalist><button class="tbtn sm">定位</button></form><select aria-label="Wiki 页面类型" data-wiki-select="type">${options([['','全部页面'],...Object.entries(wikiTypes).map(([k,v])=>[k,v[0]])],wikiType)}</select><label><input type="checkbox" data-wiki-select="isolated" ${wikiHide?'checked':''}> 隐藏孤立页</label>
   ${wikiCenter?`<strong>${esc(wikiData.pages.get(wikiCenter)?.title||'')}</strong><select aria-label="邻域深度" data-wiki-select="depth">${options([['1','1 跳'],['2','2 跳'],['3','3 跳']],String(wikiDepth))}</select><button class="tbtn sm" data-wiki="overview">返回全图</button>`:''}</div>
-  <div class="wiki-stage"><div class="wiki-canvas" aria-label="Wiki 页面关系图"></div>${model.nodes.length?'':'<p class="wiki-empty">没有符合筛选条件的页面</p>'}<div class="wiki-zoom"><button data-wiki="plus" aria-label="放大图谱">＋</button><button data-wiki="minus" aria-label="缩小图谱">−</button><button data-wiki="fit">适应窗口</button></div></div>
-  <div class="wiki-legend"><span>${model.nodes.length}${model.total>model.nodes.length?' / '+model.total:''} 个页面 · ${model.edges.length} 条关系</span><span>→ 正文链接</span><span>┄ 同一份资料</span></div><div class="wiki-card" aria-live="polite"></div>`;
-  mountWikiGraph(model);
+  <div class="kn-wiki-split"><div class="wiki-stage"><div class="wiki-canvas" aria-label="Wiki 页面关系图"></div>${model.nodes.length?'':'<p class="wiki-empty">没有符合筛选条件的页面</p>'}<div class="wiki-zoom"><button data-wiki="plus" aria-label="放大图谱">＋</button><button data-wiki="minus" aria-label="缩小图谱">−</button><button data-wiki="fit">适应窗口</button></div></div>
+  <div class="wiki-card" aria-live="polite"></div></div><div class="wiki-legend"><span>${model.nodes.length}${model.total>model.nodes.length?' / '+model.total:''} 个页面 · ${model.edges.length} 条关系</span><span>→ 正文链接</span><span>┄ 同一份资料</span></div>`;
+  if(!model.nodes.some(p=>p.slug===wikiSelection))wikiSelection=model.nodes[0]?.slug||'';
+  wikiCard(wikiSelection);mountWikiGraph(model);
 }
 document.addEventListener('click',e=>{
   const b=e.target.closest('[data-wiki]');if(!b)return;

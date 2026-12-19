@@ -2,6 +2,7 @@ import io
 import json
 import tempfile
 import unittest
+from backend import build_reviews
 import zipfile
 from pathlib import Path
 from unittest.mock import patch
@@ -30,7 +31,7 @@ class WorkbenchTest(unittest.TestCase):
         doc = dict(chunks=[dict(id='first', text='RFC 2606 Introduction'),
                            dict(id='second', text='Use .example for documentation.')])
         with patch.object(retrieval, 'published', return_value=({'engine': 'evidence_first'}, graph)), \
-             patch.object(retrieval, 'document', return_value=doc):
+             patch.object(store, 'document', return_value=doc):
             hits, _ = retrieval.search_one(None, 'o', 'RFC 2606 推荐哪个顶级域名？')
         self.assertIn('second', [hit['chunk'] for hit in hits])
 
@@ -48,9 +49,15 @@ class WorkbenchTest(unittest.TestCase):
         with store.connection(self.db,True) as db:
             d=self.upload(db,'星河验收依赖蓝杉平台。\n蓝杉平台调用授时服务。')
             body={'name':'航测本体','template':'blank','docs':[d['id']]}
-            rows=ontology.material_change(db,dict(body,preview=True))['facts']
+            # Independent evidence units allow a partial decision.
+            d['chunks'][0]['text']='星河验收依赖蓝杉平台。'
+            d['chunks']=d['chunks'][:1]+[dict(id='separate', text='蓝杉平台调用授时服务。')]
+            db.execute('UPDATE docs SET data=? WHERE id=?',(store.dumps(d),d['id']))
+        review=build_reviews.material_preview(self.db,body)
+        with store.connection(self.db,True) as db:
+            rows=review['facts']
             self.assertEqual(len(rows),2)
-            first=ontology.material_change(db,dict(body,selected=[0]))
+            first=build_reviews.decide(db,dict(proposal=review['proposal'],revision=1,action='publish',selected=[0]))
             owner=first['id']
             self.assertEqual((first['instances'],first['relations']),(2,1))
             hit=retrieval.search_one(db,owner,'星河验收依赖什么？')[0][0]
@@ -105,7 +112,8 @@ class WorkbenchTest(unittest.TestCase):
                 self.assertEqual(upstream.call_count,3)
                 self.assertIn(b'material-1.txt',upstream.call_args_list[0].args[1])
             self.assertEqual(status['objects'],['派单策略','服务区域'])
-            info=ontology.material_change(db,dict(req,serviceJob='test-1',template='blank'))
+            self.assertEqual(status['status'],'PENDING_REVIEW')
+            info=build_reviews.decide(db, dict(proposal=status['proposal'],revision=1,action='publish'))
             g=store.published(db,info['id'])[1]
             self.assertTrue(any(c['attrs']==['策略编号'] for c in g['concepts']))
             self.assertTrue(any(e['label']=='适用于' for e in g['schema']))

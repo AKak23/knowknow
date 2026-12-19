@@ -1,6 +1,6 @@
 """Transactional management of published ontologies and project libraries."""
 import json
-from . import store
+from . import review_store, store
 
 
 def add_files(db, project, files):
@@ -22,6 +22,8 @@ def delete(db, kind, key, revision):
         row=db.execute("SELECT rev FROM records WHERE kind='chat' AND id=?",(key,)).fetchone()
         if (row[0] if row else 0)!=revision:
             raise store.Conflict('会话已更新，请刷新重试')
+        for (trial,) in db.execute('SELECT id FROM chat_edits WHERE chat=? AND active=1',(key,)):
+            review_store.move_trial(db,trial)
         db.execute('DELETE FROM chat_edits WHERE chat=?',(key,))
         db.execute("DELETE FROM records WHERE kind='chat' AND id=?",(key,))
     elif kind == 'ontology':
@@ -31,6 +33,7 @@ def delete(db, kind, key, revision):
         db.execute("UPDATE model_jobs SET state=? WHERE json_extract(state,'$.ontology.id')=?",
                    (store.dumps(dict(status='FAILED',stage='结果已删除',error='该任务构建的本体已删除',deleted=True)),key))
         db.execute("DELETE FROM material_proposals WHERE json_extract(binding,'$[0]')=?",(key,))
+        db.execute('DELETE FROM wiki_topics WHERE owner=?',(key,))
         db.execute('DELETE FROM versions WHERE owner=?',(key,))
         db.execute("DELETE FROM records WHERE kind='ontology-projects' AND id=?",(key,))
     elif kind == 'project':
@@ -55,6 +58,7 @@ def delete(db, kind, key, revision):
             else:
                 data['project']=None
             store.record(db,row['kind'],row['id'],row['rev'],data)
+        db.execute('DELETE FROM wiki_edits WHERE project=?',(key,))
         db.execute("DELETE FROM records WHERE kind='project' AND id=?",(key,))
     else:
         raise ValueError('不支持的删除类型')

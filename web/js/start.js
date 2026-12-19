@@ -1,6 +1,7 @@
 (async () => {
   try {
     await refresh(true);
+    await restoreModels();
     init();
   } catch (error) {
     const view=document.querySelector('#chatView');

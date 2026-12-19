@@ -65,6 +65,7 @@ function storeChat(c) {
     scope,
     project,
     references,
+    unread:!!c.unread, autoScope:!!c.autoScope, retest:c.retest,
     turns: turns.map(({ A, ...turn }) => turn),
   });
 }
@@ -99,19 +100,21 @@ function calculateRuns() {
       AGENT_RUNS.unshift({
         agent: a.id,
         when: t.when || '',
-        title: t.q,
+        title: (t.agentVersion?'v'+t.agentVersion+' · ':'')+t.q,
         result: t.done?.title || '已检索',
         chat: c.id,
       });
     }
 }
-let demoQuestions = {}, demoBuildEnabled = false, broadbandScopes = [];
+let experienceMode=false, demoQuestions = {}, demoBuildEnabled = false, broadbandScopes = [];
 let catalogSequence=0, appliedSequence=0;
 async function refresh(initial = false, deletedProject = null) {
   const seq=++catalogSequence;
   const data = await api('catalog');
   if(seq<appliedSequence) return;
   appliedSequence=seq;
+  experienceMode=!!data.experience;
+  workspaceKey=data.workspace?'knowknow-draft/'+data.workspace+'/':'';
   serviceBuild = data.serviceBuild;
   modelBuild = data.modelBuild;
   demoBuildEnabled = !!data.demoFallback;
@@ -184,15 +187,19 @@ function restoreThreads() {
   for (const c of CHATS) if(c.turns.some(t=>t.serviceRequest)) restoreThread(c);
   calculateRuns();
 }
-async function uploadFile(file, projects = []) {
+async function encodeFile(file) {
   if (file.size > 16 * 1024 * 1024) throw Error('单个文件最大 16 MiB');
-  const payload = await new Promise((resolve, reject) => {
+  return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(reader.result.split(',')[1]);
     reader.onerror = () => reject(Error('未能读取文件'));
     reader.readAsDataURL(file);
   });
-  const result=await api('upload', { name: file.name, content: payload, projects });
+}
+async function uploadFile(file, projects = []) {
+  if(file.libraryId){if(!docById(file.libraryId))throw Error('原件已删除');return file.libraryId;}
+  const payload=await encodeFile(file);
+  const result=await api('upload', { name: file.name, content: payload, projects, directory:(file.webkitRelativePath||"").split("/").slice(0,-1).join("/") });
   if(result.error) toast(esc(file.name+' 已保存。'+result.error));
   return result.id;
 }
@@ -259,7 +266,7 @@ function getOriginal(id) {
 }
 function takeFile(f) {
   if (STATE.view !== 'chat') setView('chat');
-  STATE.attach = { file: f, name: f.name, size: fileSize(f) };
+  STATE.attach = [...(STATE.attach||[]),f];
   renderAttach();
   $('#q').focus();
 }
@@ -274,6 +281,7 @@ function answerDataset(t, owner) {
 function answerPath(t, row, path) {
   if (!path) return null;
   const id=answerDataset(t,row.owner);
+  if (!t.ds.split('+').includes(id)) return null;
   const prefix=id && t.ds.split('+').indexOf(id)>0 ? id+'_' : '';
   return {...path, id:t.id+'_'+path.id, nodes:path.nodes.map(k=>prefix+k), edges:path.edges.map(k=>prefix+k)};
 }
@@ -282,36 +290,54 @@ function prepareAnswer(t) {
   const paths = [],
     chunks = [],
     graph = DATASETS[t.ds] || DATASETS[scopeKey(t.ds.split('+'))];
-  const edges = new Set(graph.edges.map((e) => e.id));
+  const edges = new Map(graph.edges.map(e=>[e.id,e]));
+  const instances = new Set(graph.instances.map(n=>n.id));
+  const citations = new Map();
   for (const r of t.answer.results) {
     if (!chunks.includes(r.chunk)) chunks.push(r.chunk);
     for (const original of [r.path,...(r.coveragePaths||[]).map(p=>p.path)]) {
       const path = answerPath(t,r,original);
-      if (!path || !path.edges.every(id=>edges.has(id))) continue;
-      PATHS[path.id] = path;
+      // The link must resolve to this turn's graph, including the direction of every hop.
+      if (!path?.edges.length || path.nodes.length !== path.edges.length + 1 ||
+          !path.nodes.every(id=>instances.has(id)) || !path.edges.every((id,i)=>{
+            const e = edges.get(id);
+            return e && e.source === path.nodes[i] && e.target === path.nodes[i+1];
+          })) continue;
+      const sourced = path.chunks.includes(r.chunk) && CHUNKS[r.chunk] &&
+        edges.get(path.edges.at(-1)).chunks?.includes(r.chunk);
+      PATHS[path.id] = {...path, mode:sourced ? r.mode : ''};
       if (!paths.includes(path.id)) paths.push(path.id);
+      // A generated paragraph has its own exact citations. Only add a number
+      // to a local summary when the endpoint resolves to a single source.
+      if (sourced && ['依赖路径','反向查询','前置条件'].includes(r.mode)) {
+        const id = r.mode==='依赖路径' ? path.nodes.at(-1) : path.nodes[0];
+        if (citations.has(id) && citations.get(id)?.chunk!==r.chunk) citations.set(id,null);
+        else citations.set(id,r);
+      }
     }
   }
-  t.A = { paths, chunks };
+  const refs = t.answer.sections?.length ? t.answer.sections.flatMap(s=>s.refs) : t.answer.claims || [];
+  t.A = { paths, chunks, cited: new Set(refs.map(r=>r.source)) };
+  return citations;
 }
 function renderAnswer(t) {
-  prepareAnswer(t);
+  const citations = prepareAnswer(t);
   const body = $('#' + t.id + ' .abody');
   const { results: rows, fields = [], claims = [], sections = [] } = t.answer;
   const versions = Object.entries(t.answer.versions)
     .map(([id,v]) => (ontNameOf(id)||'已删除本体') + ' v' + v).join(' · ');
   const basis = body.closest('.turn').querySelector('.abasis');
-  if (basis) basis.textContent = '基于 ' + versions+(t.answer.private?' · 本次对话试用':'');
+  if (basis) basis.textContent = (t.scopeMatch ? '智能匹配 · ' : '基于 ') + versions+(t.answer.private?' · 本次对话试用':'');
   if(archivedAnswer(t)){
     const proof=(id,quote)=>{const r=rows.find(row=>row.chunk===id);return !CHUNKS[id]?'原文件已删除':r?`<button class="link" data-act="history-source" data-id="${esc(r.doc)}" data-c="${esc(id)}" data-quote="${esc(quote||'')}">查看原文</button>`:'';};
     body.innerHTML='<p class="muted sm">历史回答 · '+(hasDeletedScope(t)?'当时使用的图谱已不可用':'本体已有新版本，以下保留提问时的回答和引用')+'</p>'+
-      (t.answer.summary?answerProse(t.answer.summary):'')+
+      methodOutput(t.answer)+(t.answer.summary?answerProse(t.answer.summary):'')+
       fields.map(f=>`<div>${esc(f.name)} · ${esc(f.key)}${answerProse(f.value,null,(f.chunks||[]).map(k=>proof(k,'')).join(' '))}</div>`).join('')+
-      (sections.length?sections.map(s=>answerProse(s.text,null,s.refs.map(r=>proof(r.source,r.quote)).join(' '))):claims.length?claims.map(c=>answerProse(c.text,null,proof(c.source,c.quote))):rows.map(r=>answerProse((r.labels?.length?r.labels.join(' → ')+'\n':'')+r.excerpt,null,proof(r.chunk,r.excerpt)))).join('');
+      (sections.length?sections.map(s=>answerProse(s.text,null,s.refs.map(r=>proof(r.source,r.quote)).join(' '))):claims.length?claims.map(c=>answerProse(c.text,null,proof(c.source,c.quote))):rows.map(r=>answerProse(r.excerpt,null,proof(r.chunk,r.excerpt)))).join('');
     return;
   }
   const steps = [
-    ['选择本体', versions],
+    ['选择本体', t.scopeMatch ? '匹配到' + t.scopeMatch + ' · ' + versions : versions],
     ['检索原文', '命中 ' + t.A.chunks.length + ' 个片段'],
   ];
   if (t.answer.contextQuery) steps.splice(1, 0, ['结合上文检索', t.answer.contextQuery]);
@@ -320,6 +346,11 @@ function renderAnswer(t) {
     steps.push(['向量命中 · '+(docById(r.doc)?.name||''), '片段 '+(t.A.chunks.indexOf(r.chunk)+1)+
       ' · '+t.answer.vectorModel+' · 余弦 '+r.retrieval.cosine.toFixed(3)+' · 向量第 '+ranks.dense+' 名'+
       (ranks.text?' · 词项第 '+ranks.text+' 名':'')+(ranks.graph?' · 图谱第 '+ranks.graph+' 名':'')]);
+  }
+  if (t.answer.policyDecision) {
+    const d = t.answer.policyDecision;
+    steps.push(['核对适用范围', (d.period ? [...new Set(d.period)].join(' 至 ')+' · ' : '')+
+      ({resolved:'已核对业务、对象、地区和有效期',clarify:'还需补充条件',unsupported:'缺少适用依据',conflict:'条款存在分歧'}[d.status] || '')]);
   }
   if (t.answer.vectorNotice) steps.push(['向量检索',t.answer.vectorNotice]);
   if (t.A.paths.length) steps.push(['匹配图谱关系', t.A.paths.length + ' 条有出处的路径']);
@@ -340,9 +371,9 @@ function renderAnswer(t) {
         }</span><span class="stt"><b>${esc(label)}</b>${esc(detail)}</span></li>`
     )
     .join('')}</ol></details>`;
-  if (!rows.length && !fields.length) {
+  if (!rows.length && !fields.length && !sections.length) {
     body.innerHTML =
-      trace +
+      trace + methodOutput(t.answer) +
       '<div class="reject"><p class="lead">当前本体中没有检索到能回答这个问题的依据。</p></div>';
     return;
   }
@@ -370,11 +401,16 @@ function renderAnswer(t) {
     `<button type="button" class="ent t-${esc(n.type)}" data-act="${n.kind}" data-id="${esc(
       n.id
     )}">${esc(label)}</button>`;
-  function annotate(text) {
+  function annotate(text, citations) {
     if (!pattern) return esc(text);
     return String(text)
       .split(new RegExp('(' + pattern + ')', 'g'))
-      .map((s, i) => (i % 2 ? nodeButton(names.get(s), s) : esc(s)))
+      .map((s, i) => {
+        if (!(i % 2)) return esc(s);
+        const n = names.get(s), source = citations?.get(n.id);
+        const link = nodeButton(n,s);
+        return source ? `<span class="answer-fact">${link}${cite(source.chunk,source.excerpt)}</span>` : link;
+      })
       .join('');
   }
   const cite = (id, quote) => citeBtn(id, t.A.chunks.indexOf(id) + 1, quote);
@@ -406,27 +442,13 @@ function renderAnswer(t) {
       )}”</p></li>`;
     })
     .join('');
-  const evidence = rows
-    .map((r, i) => {
-      const mappedPath = answerPath(t,r,r.path);
-      const path = mappedPath && t.A.paths.includes(mappedPath.id) ? mappedPath : null;
-      const route = path
-        ? path.nodes
-            .map(
-              (id, j) =>
-                (j ? ' —' + esc(r.relations[j - 1]) + '→ ' : '') +
-                (nodes.has(id) ? nodeButton(nodes.get(id), r.labels[j]) : esc(r.labels[j]))
-            )
-            .join('')
-        : '';
-      return `<li class="dep" ${
-        path ? 'data-path="' + esc(path.id) + '"' : ''
-      }><button class="dn mono" data-act="${path ? 'path' : 'chunk'}" data-id="${esc(
-        path?.id || r.chunk
-      )}">${String(i + 1).padStart(2, '0')}</button><div>${route ? '<strong>' + route + '</strong>' : ''}
-        ${(r.coveragePaths||[]).slice(1).map(p=>({...p,path:answerPath(t,r,p.path)})).filter(p=>t.A.paths.includes(p.path.id)).map(p=>`<button class="link" data-act="path" data-id="${esc(p.path.id)}">${esc(p.subject)} · ${esc(p.path.title)}</button>`).join(' ')}
-        ${answerProse(r.excerpt, annotate, cite(r.chunk, r.excerpt))}</div></li>`;
-    })
+  // Keep the transcript source-oriented. One passage may back multiple
+  // relations, all of which can be inspected independently on the canvas.
+  const evidence = [...new Map(rows.map(r=>[r.chunk,r])).values()]
+    .map((r,i) => `<li class="dep"><button class="dn mono" data-act="chunk"
+      data-id="${esc(r.chunk)}" aria-label="查看原文 ${i+1}">${String(i+1).padStart(2,'0')}</button>
+      <div><strong>${esc(docById(r.doc)?.name || '原文片段')}</strong>
+      ${answerProse(r.excerpt,annotate,cite(r.chunk,r.excerpt))}</div></li>`)
     .join('');
   const fieldRows = fields
     .map(
@@ -439,31 +461,30 @@ function renderAnswer(t) {
     )
     .join('');
   const details = '<ol class="deps">' + evidence + '</ol>';
+  const hasSummary = t.answer.summary && !['invalid-response','no-verified-claims'].includes(t.answer.source);
   const lead =
     (['invalid-response','no-verified-claims'].includes(t.answer.source)?'本轮未生成有可核对引文的判断。':t.answer.summary) ||
     (fields.length ? '查询到以下本体记录。' : '检索到 ' + t.A.chunks.length + ' 段相关原文。');
   body.innerHTML =
-    trace +
+    trace + methodOutput(t.answer) +
     (prose ? '<div class="synthesis-answer">' + prose + '</div>' : claimRows
       ? '<ol class="claim-list">' + claimRows + '</ol>'
-      : '<div class="lead">' + answerProse(lead, annotate) + '</div>') +
+      : '<div class="lead">' + answerProse(lead, text=>annotate(text,citations)) + '</div>') +
     fieldRows +
     (t.answer.modelNotice ? '<p class="note">' + esc(t.answer.modelNotice) + '</p>' : '') +
     (t.answer.coverageNotice ? '<p class="note">'+esc(t.answer.coverageNotice)+'</p>' : '') +
-    (prose || claimRows
-      ? '<details class="answer-evidence"><summary>查看检索记录与图谱路径</summary>' +
+    (prose || claimRows || hasSummary
+      ? '<details class="answer-evidence"><summary>检索记录</summary>' +
         quotes + details +
         '</details>'
       : details) +
-    `<div class="afoot"><span class="basis mono">${esc(versions)} · ${
-      t.A.paths.length
-    } 条路径</span><div class="grow"></div>${
-      t.A.paths.length
-        ? `<button class="abtn" data-act="overview" data-t="${t.id}">在画布查看路径</button>`
+    `<div class="afoot"><span class="basis mono">${esc(versions)}</span><div class="grow"></div>${
+      t.A.paths.length || t.A.chunks.length
+        ? `<button class="abtn" data-act="overview" data-t="${t.id}">${I('layers','s')}查看依据</button>`
         : ''
     }<button class="abtn" data-act="copy" data-t="${
       t.id
-    }">复制</button><button class="abtn" data-act="flag">指出问题</button></div>`;
+    }">复制</button>${!t.answer.private&&Object.keys(t.answer.versions||{}).length===1?'<button class="abtn" data-act="compare-retrieval" data-t="'+t.id+'">检索对照</button>':''}<button class="abtn" data-act="flag" data-t="${t.id}">指出问题</button></div>`;
 }
 async function queryWithProgress(body, signal, onProgress) {
   const response = await fetch('/api/query', {
@@ -541,10 +562,19 @@ function stopRun() {
 }
 async function ask(q, o = {}) {
   if (STATE.busy || !q.trim() || !STATE.scope) return;
+  let match;
+  if (smartScope()) {
+    match = routeQuestion(q);
+    if (!match) return;
+  } else if (curChat().autoScope) {
+    curChat().autoScope = false;
+    refreshScopeLabels(); renderTop();
+  }
   const refs = chatScopes(),
     ds = scopeKey(refs.map(id=>chatDataset(curChat(),id))),
     chat = curChat();
   const turn = addTurn(q, 'answer', { ...o, ds, agent: o.agent || 'qa' });
+  if (match) turn.scopeMatch = match;
   turn.when = new Date().toLocaleDateString();
   const controller = new AbortController();
   queryController = controller;
@@ -555,24 +585,24 @@ async function ask(q, o = {}) {
   try {
     const drafts = Object.fromEntries(refs.map(id=>[id,draftFor(chat,id)?.id]).filter(([,id])=>id));
     await storeChat(chat);
-    const response = await queryWithProgress({question:q,scopes:refs,chat:chat.id,drafts,previewEvidence:true},controller.signal,progress.update)
+    const response = await queryWithProgress({question:q,scopes:refs,chat:chat.id,drafts,agent:turn.agent,agentVersion:turn.agentVersion,previewEvidence:true},controller.signal,progress.update)
       .catch(progress.fallback);
     if (!CHATS.includes(chat)) return;
     turn.answer=response;
     turn.queryMs = performance.now() - started;
     renderAnswer(turn);
-    if (chat === curChat() && STATE.view==='chat' && innerWidth>1100 && turn.A.paths.length &&
-        ds===chatScopes().map(id=>chatDataset(chat,id)).join('+')) {
+    if (chat === curChat() && !archivedAnswer(turn) &&
+        ds === chatScopes().map(id => chatDataset(chat,id)).join('+')) {
       switchDS(ds);
       STATE.active = turn;
-      STATE.tab = 'paths';
-      openPanel();
-      overview(false);
-    } else if (chat===curChat() && STATE.view==='chat' && ds===CUR_DS && !archivedAnswer(turn)) {
-      STATE.active=turn;
-      STATE.sel=STATE.selPath=STATE.selChunk=null;
-      STATE.tab='evidence';
-      if (STATE.panel) {scene({all:'base',camera:'fit'});renderInspector();}
+      STATE.sel = STATE.selPath = STATE.selChunk = null;
+      STATE.tab = turn.A.paths.length ? 'paths' : 'evidence';
+      if (STATE.panel) {
+        STATE.inspOpen = !!(turn.A.paths.length || turn.A.chunks.length);
+        renderLayers();
+        if (STATE.inspOpen) overview(false);
+        else { renderInspector(); scene({all:'base', camera:'fit'}); markThread(); }
+      }
     }
   } catch (err) {
     if (!CHATS.includes(chat)) return;

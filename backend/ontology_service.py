@@ -1,21 +1,24 @@
 """Adapter for ontology_ai's local parsePdf/stream job API."""
 import json
-import os
 import re
 import uuid
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
-from . import store
+from . import compat, build_reviews, ontology, review_store, store
 
 JOBS='/api/v1/ontology_ai/ontology/ai/parsePdf/stream'
 FINISHED={'COMPLETED','COMPLETED_WITH_WARNINGS','COMPLETED_WITH_FALLBACK'}
 FAILED={'FAILED','EXPIRED','CANCELLED','COMPLETED_NO_RESULT'}
 
 
+class Unavailable(Exception):
+    """A transport failure must not erase the original job on the client."""
+
+
 def configured_url():
-    value=os.environ.get('KNOWKNOW_ONTOLOGY_URL','').rstrip('/')
+    value=compat.setting('ONTOLOGY_URL','').rstrip('/')
     if value:
         parts=urlsplit(value)
         if parts.scheme!='http' or parts.hostname not in ('localhost','127.0.0.1') or parts.path or parts.query or parts.fragment:
@@ -27,14 +30,16 @@ def upstream(path, content=None, mime=None):
     url=configured_url()
     if not url:
         raise ValueError('未配置本机 ontology_ai 服务')
-    headers={'X-Auth-Tenant-Id':os.environ.get('KNOWKNOW_TENANT_ID','local'),
-             'X-Auth-User-Id':os.environ.get('KNOWKNOW_USER_ID','workbench')}
+    headers={'X-Auth-Tenant-Id':compat.setting('TENANT_ID','local'),
+             'X-Auth-User-Id':compat.setting('USER_ID','workbench')}
     if mime:
         headers['Content-Type']=mime
     try:
         with urlopen(Request(url+JOBS+path,data=content,headers=headers),timeout=15) as r:
             envelope=json.load(r)
     except HTTPError as e:
+        if e.code >= 500:
+            raise Unavailable(f'ontology_ai 暂时不可用（HTTP {e.code}），请重连原任务') from e
         raise ValueError(f'ontology_ai 返回 HTTP {e.code}，请检查服务和租户设置') from e
     except (URLError,TimeoutError,OSError) as e:
         raise ValueError('无法连接本机 ontology_ai，请检查服务地址和进程') from e
@@ -44,10 +49,16 @@ def upstream(path, content=None, mime=None):
 
 
 def submit(db, body):
+    if body.get('owner'):
+        raise ValueError('更新已有本体请从材料更新入口提交')
     token=body['requestId']
+    spec = {k: body[k] for k in ('name','template','note','mode','docs','chat','turn') if k in body}
     old=db.execute('SELECT status FROM service_jobs WHERE token=?',(token,)).fetchone()
     if old:
-        return json.loads(old[0])
+        status = json.loads(old[0])
+        if status.get('request') != spec:
+            raise store.Conflict('任务来源或目标已变更，请重新构建')
+        return review_store.task_status(db,status)
     boundary='knowknow-'+uuid.uuid4().hex
     data=bytearray()
     def field(key,value,name=None):
@@ -70,7 +81,7 @@ def submit(db, body):
     job=r['jobId']
     if not isinstance(job,str) or not re.fullmatch(r'[a-zA-Z0-9_-]+',job):
         raise ValueError('ontology_ai 返回的任务标识无效')
-    status=dict(token=token,status=r['status'],progress=0,stage='queued')
+    status=dict(token=token,status=r['status'],progress=0,stage='queued', request=spec)
     db.execute('INSERT INTO service_jobs VALUES(?,?,?,?,NULL)',(token,job,store.dumps(keys),store.dumps(status)))
     return status
 
@@ -81,24 +92,31 @@ def poll(db,token):
         raise ValueError('构建任务不存在')
     status=json.loads(row['status'])
     if row['result'] or status['status'] in FAILED:
-        return status
+        return review_store.task_status(db,status)
     endpoint='/'+row['job']
     r=upstream(endpoint)
-    status=dict(token=token,status=r['status'],stage=r.get('stage',''),progress=r.get('progress',0),error=(r.get('error') or {}).get('message'))
+    status=dict(token=token,request=status.get('request'),status=r['status'],stage=r.get('stage',''),progress=r.get('progress',0),error=(r.get('error') or {}).get('message'))
     result=None
     if status['status'] in FINISHED:
         result=upstream(endpoint+'/result')
         status['objects']=[o['objectName'] for o in result.get('objects',[])]
         status['links']=len(result.get('links',[]))
-    db.execute('UPDATE service_jobs SET status=?,result=? WHERE token=?',(store.dumps(status),store.dumps(result) if result else None,token))
+    if result is not None:
+        spec = status['request']
+        if not spec:
+            raise store.Conflict('旧版构建缺少目标，请重新核对材料后提交')
+        body = dict(spec, target=ontology.ident('o'), docs=json.loads(row['docs']))
+        facts = ontology.candidates([store.document(db,k) for k in body['docs']])
+        snapshot = ontology.compile_material(db, body, facts, list(range(len(facts))),
+                                             extend_schema=lambda graph: apply_result(graph, result))
+        status.update(build_reviews.stage_graph(db, 'service:'+token, *snapshot, 'service',
+                      origin={k: spec[k] for k in ('chat','turn') if k in spec}))
+    db.execute('UPDATE service_jobs SET status=?,result=? WHERE token=?',
+               (store.dumps(status),store.dumps(result) if result is not None else None,token))
     return status
 
 
-def apply_result(db,token,keys,graph):
-    row=db.execute('SELECT docs,result FROM service_jobs WHERE token=?',(token,)).fetchone()
-    if not row or not row['result'] or set(json.loads(row['docs']))!=set(keys):
-        raise ValueError('构建结果尚未就绪或来源材料已变更')
-    result=json.loads(row['result'])
+def apply_result(graph, result):
     by_name={c['name']:c for c in graph['concepts']}
     for obj in result.get('objects',[]):
         name=obj['objectName']

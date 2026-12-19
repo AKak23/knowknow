@@ -13,14 +13,14 @@ from contextlib import closing
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from . import store
+from . import compat, review_store, store
 
-DEFAULT_ENGINE = store.ROOT.parent/'knowknow-local-dev/ontology_ai/app/unstructured/backend'
+DEFAULT_ENGINE = compat.engine_path()
 CONFIG = store.ROOT/'config/model.local.json'
 
 
 def settings():
-    path = Path(os.environ.get('KNOWKNOW_MODEL_CONFIG', CONFIG))
+    path = Path(compat.setting('MODEL_CONFIG', CONFIG))
     if not path.is_file():
         return {}
     try:
@@ -79,7 +79,7 @@ def job_status(path, token):
         row = db.execute('SELECT state FROM model_jobs WHERE token=?',(token,)).fetchone()
         if not row:
             raise ValueError('找不到模型构建任务')
-        return json.loads(row[0])
+        return review_store.task_status(db, json.loads(row[0]))
 
 
 def extraction_failure(path,token):
@@ -103,7 +103,7 @@ def write_state(path, token, **state):
     with store.connection(path,True) as db:
         row = db.execute('SELECT state FROM model_jobs WHERE token=?', (token,)).fetchone()
         old=json.loads(row[0])
-        if old.get('deleted'):
+        if old.get('deleted') or old['status'] in ('PENDING_REVIEW','COMPLETED'):
             return
         if state['status'] == 'RUNNING':
             state['started'] = old.get('started', time.time())
@@ -121,6 +121,8 @@ class Jobs:
         self.lock = threading.Lock()
 
     def submit(self, data):
+        if data.get('owner'):
+            raise ValueError('更新已有本体请从材料更新入口提交')
         token = data['requestId']
         if not isinstance(token,str) or not 1 <= len(token) <= 100:
             raise ValueError('任务标识无效')
@@ -128,7 +130,7 @@ class Jobs:
         docs = list(dict.fromkeys(data['docs']))
         if not docs or not name or len(name)>80:
             raise ValueError('请填写本体名称并选择文档')
-        request = store.dumps(dict(name=name,docs=docs))
+        fixed = dict(name=name,docs=docs)
         if data.get('preset') == 'broadband':
             fixed = dict(name=name,docs=docs,preset='broadband')
             if 'scope' in data:
@@ -138,9 +140,15 @@ class Jobs:
                 fixed['scope'] = sorted(set(scope))
             if data.get('note'):
                 fixed['note'] = str(data['note']).strip()
-            request = store.dumps(fixed)
+        if data.get('chat'):
+            fixed['origin'] = dict(chat=data['chat'], turn=data.get('turn'))
+        request = store.dumps(fixed)
         with store.connection(self.path,True) as db:
             existing=db.execute('SELECT request FROM model_jobs WHERE token=?',(token,)).fetchone()
+            # Pre-review server versions persisted native requests without an origin.
+            if existing and 'origin' not in json.loads(existing[0]):
+                fixed.pop('origin', None)
+                request = store.dumps(fixed)
             if existing and existing[0]!=request:
                 raise store.Conflict('任务对应的材料已发生变化')
             if not existing:
@@ -195,8 +203,9 @@ class Jobs:
             if not backup and (request.get('preset')=='broadband' or
                     (len(docs)==1 and demo_support.fingerprints(db,docs)==[demo_support.broadband_template()[3]])):
                 snapshot=state.get('templateSnapshot') or demo_support.broadband_business_template(db)
-                backup=demo_support.publish_broadband(db,request['name'],docs,snapshot[0]['version'],
-                                                       request.get('scope'),request.get('note',''),snapshot)
+                backup=demo_support.stage_broadband(db,request['name'],docs,snapshot[0]['version'],
+                                                       request.get('scope'),request.get('note',''),snapshot,
+                                                       job='native:'+token,origin=request.get('origin'))
             if backup:
                 backup.update(source='reviewed-fallback',fallbackReason=state['error'])
                 db.execute('UPDATE model_jobs SET state=? WHERE token=?',(store.dumps(backup),token))

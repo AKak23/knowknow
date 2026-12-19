@@ -1,0 +1,231 @@
+{
+  "fixture": "3325d079b358d2a8bcc7f7b75c7fbc0e869145c3c6982bf8156b25ea135f2b7a",
+  "metrics": {
+    "positive": 26,
+    "multi": 15,
+    "controlled": 22,
+    "paired": {
+      "change": true,
+      "keep-history": true,
+      "other-region": true,
+      "other-topic": true,
+      "phone": true
+    },
+    "methods": {
+      "text": {
+        "controlled": 5,
+        "first": 9,
+        "complete": 9,
+        "multi": 1,
+        "direct": 23,
+        "returned": 74
+      },
+      "dense": {
+        "controlled": 9,
+        "first": 14,
+        "complete": 13,
+        "multi": 6,
+        "direct": 30,
+        "returned": 74
+      },
+      "rrf": {
+        "controlled": 7,
+        "first": 11,
+        "complete": 11,
+        "multi": 4,
+        "direct": 28,
+        "returned": 74
+      },
+      "graph": {
+        "controlled": 7,
+        "first": 11,
+        "complete": 11,
+        "multi": 4,
+        "direct": 28,
+        "returned": 74
+      },
+      "ontology": {
+        "controlled": 19,
+        "first": 26,
+        "complete": 26,
+        "multi": 15,
+        "direct": 44,
+        "returned": 48
+      }
+    },
+    "failures": []
+  },
+  "misses": [
+    {
+      "id": "future",
+      "category": "时效",
+      "version": "v4",
+      "question": "2026年12月31日广东个人家宽几天装好？",
+      "gold": [
+        "G3"
+      ],
+      "primary": [
+        "G3"
+      ],
+      "expected": "resolved",
+      "rankings": {
+        "text": [
+          "N2",
+          "G1",
+          "X2"
+        ],
+        "dense": [
+          "N2",
+          "D3",
+          "G1"
+        ],
+        "rrf": [
+          "N2",
+          "G1",
+          "D3"
+        ],
+        "graph": [
+          "N2",
+          "G1",
+          "D3"
+        ],
+        "ontology": [
+          "G3"
+        ]
+      },
+      "controlled": {
+        "text": false,
+        "dense": false,
+        "rrf": false,
+        "graph": false,
+        "ontology": false
+      },
+      "decision": {
+        "status": "resolved",
+        "values": {
+          "G3": "72小时"
+        },
+        "proof": [
+          "G3"
+        ],
+        "literal": true,
+        "correct": true
+      }
+    },
+    {
+      "id": "starts",
+      "category": "时效",
+      "version": "v4",
+      "question": "2027年1月1日广东个人家宽几天装好？",
+      "gold": [
+        "D3",
+        "G3"
+      ],
+      "primary": [
+        "D3"
+      ],
+      "expected": "resolved",
+      "rankings": {
+        "text": [
+          "N2",
+          "D3",
+          "G1"
+        ],
+        "dense": [
+          "N2",
+          "D3",
+          "G1"
+        ],
+        "rrf": [
+          "N2",
+          "D3",
+          "G1"
+        ],
+        "graph": [
+          "N2",
+          "D3",
+          "G1"
+        ],
+        "ontology": [
+          "D3",
+          "G3"
+        ]
+      },
+      "controlled": {
+        "text": false,
+        "dense": false,
+        "rrf": false,
+        "graph": false,
+        "ontology": false
+      },
+      "decision": {
+        "status": "resolved",
+        "values": {
+          "D3": "36小时"
+        },
+        "proof": [
+          "D3",
+          "G3"
+        ],
+        "literal": true,
+        "correct": true
+      }
+    },
+    {
+      "id": "price",
+      "category": "语义",
+      "version": "v4",
+      "question": "2026年广西个人家宽装机费多少？",
+      "gold": [
+        "G4"
+      ],
+      "primary": [
+        "G4"
+      ],
+      "expected": "resolved",
+      "rankings": {
+        "text": [
+          "N2",
+          "N1",
+          "X3"
+        ],
+        "dense": [
+          "X3",
+          "N2",
+          "D3"
+        ],
+        "rrf": [
+          "N2",
+          "X3",
+          "N1"
+        ],
+        "graph": [
+          "N2",
+          "X3",
+          "N1"
+        ],
+        "ontology": [
+          "G4"
+        ]
+      },
+      "controlled": {
+        "text": false,
+        "dense": false,
+        "rrf": false,
+        "graph": false,
+        "ontology": false
+      },
+      "decision": {
+        "status": "resolved",
+        "values": {
+          "G4": "80元"
+        },
+        "proof": [
+          "G4"
+        ],
+        "literal": true,
+        "correct": true
+      }
+    }
+  ]
+}

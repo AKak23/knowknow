@@ -3,6 +3,7 @@ import io
 import json
 import tempfile
 import unittest
+from backend import build_reviews
 from pathlib import Path
 from unittest.mock import patch
 
@@ -24,7 +25,10 @@ class FlowIntegrityTest(unittest.TestCase):
                 self.docs.append(doc)
                 db.execute('INSERT INTO docs VALUES(?,?,?)', (doc['id'], store.dumps(doc), raw.encode()))
             self.build = dict(name='流程', template='blank', docs=[d['id'] for d in self.docs])
-            self.owner = ontology.material_change(db, self.build)['id']
+        review=build_reviews.material_preview(self.path,self.build)
+        with store.connection(self.path, True) as db:
+            self.owner = build_reviews.decide(db,dict(proposal=review['proposal'],revision=1,action='publish',
+                                                       selected=list(range(len(review['facts'])))))['id']
             store.record(db,'chat','c',0,dict(turns=[]))
 
     def query(self, question):
@@ -44,10 +48,11 @@ class FlowIntegrityTest(unittest.TestCase):
             self.assertIn('星河受理', self.query('谁依赖蓝杉平台？')['summary'])
 
     def test_trial_does_not_create_versions(self):
+        review=build_reviews.material_preview(self.path,self.build)
         with store.connection(self.path) as db:
             before = db.total_changes
-            result = retrieval.trial(db,dict(self.build, selected=[0],question='星河受理依赖什么？'))
-            self.assertEqual(len(result['results']),1)
+            result = build_reviews.BuildReviews(db).trial(dict(proposal=review['proposal'],revision=1, selected=[0,1,2],question='星河受理依赖什么？'))
+            self.assertEqual({r['labels'][-1] for r in result['results']},{'蓝杉平台','青松系统'})
             self.assertEqual(db.total_changes, before)
 
     def test_manual_values_keep_provenance_through_publication(self):
@@ -163,9 +168,10 @@ class FlowIntegrityTest(unittest.TestCase):
         with patch.object(model_changes.native_build,'settings',return_value={}):
             reply=model_changes.edit_intent(dict(text='把蓝杉平台改名为蓝杉系统',operation='rename'))
             self.assertEqual(reply['source'],'unconfigured')
-            preview=model_changes.material_preview(self.path,dict(self.build,owner=self.owner,version=1))
+            preview=build_reviews.material_preview(self.path,dict(self.build,owner=self.owner,version=1))
             self.assertEqual(preview['source'],'unconfigured')
-            self.assertEqual(len(preview['facts']),4)
+            self.assertEqual(preview['status'],'NO_CHANGE')
+            self.assertEqual(preview['facts'],[])
 
     def test_claims_check_the_actual_quote_and_numbers(self):
         answer=self.query('复核费用是多少？')

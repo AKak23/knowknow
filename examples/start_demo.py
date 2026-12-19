@@ -47,8 +47,8 @@ if __name__ == '__main__':
     env = os.environ.copy()
     if args.offline:
         env['KNOWKNOW_MODEL_CONFIG'] = os.devnull
-        env.pop('KNOWKNOW_ONTOLOGY_URL', None)
+        env.update(KNOWKNOW_ONTOLOGY_URL='', KNOWKNOW_VECTOR_CONFIG=os.devnull)
     port = '8767' if args.offline else '8766'
     options = [] if args.no_open else ['--open']
     sys.exit(subprocess.call([sys.executable, str(ROOT / 'run.py'), '--data-dir', str(directory),
-                              '--port', port, *options], env=env))
+                              '--with-demos', '--port', port, *options], env=env))
