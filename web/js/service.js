@@ -115,6 +115,7 @@ async function refresh(initial = false, deletedProject = null) {
   appliedSequence=seq;
   experienceMode=!!data.experience;
   workspaceKey=data.workspace?'knowknow-draft/'+data.workspace+'/':'';
+  previousWorkspaceKey='legacy-draft/'+(data.previousWorkspace||data.workspace)+'/';
   serviceBuild = data.serviceBuild;
   modelBuild = data.modelBuild;
   demoBuildEnabled = !!data.demoFallback;

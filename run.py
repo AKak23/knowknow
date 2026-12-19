@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Local entry point. Serves only the static application and its JSON API."""
 import argparse
-import hashlib
 import base64
 import json
 import mimetypes
@@ -11,7 +10,7 @@ import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlsplit
-from backend import ontology_exchange
+from backend import compat, ontology_exchange
 from backend import answer_methods, encyclopedia, file_operations, build_reviews, evidence, store, documents, ontology, retrieval, ontology_service, native_build, vector_index, wiki_library, library_management, source_removal, chat_updates, chat_context
 
 WEB=store.ROOT/'web'
@@ -131,7 +130,7 @@ class Handler(BaseHTTPRequestHandler):
                     result={'status':'ok','app':'knowknow-workbench','database':str(self.server.db.resolve())}
                 elif not post and path=='/api/catalog':
                     result=store.catalog(db)
-                    result['workspace']=hashlib.sha256(f'{self.server.db.resolve()}:{self.server.db.stat().st_ino}'.encode()).hexdigest()[:20]
+                    result['workspace'],result['previousWorkspace']=compat.workspace_tokens(self.server.db)
                     result['experience']=getattr(self.server,'experience',False)
                     result['chatDrafts']=[dict(id=r['id'],owner=r['owner'],chat=r['chat'],base=r['base'],active=bool(r['active']),graph=json.loads(r['graph'])) for r in db.execute('SELECT * FROM chat_edits')]
                     cfg = vector_index.config()

@@ -26,7 +26,7 @@ document.addEventListener('input',e=>{
 ACTIONS['rule-update']=b=>startOntologyChat(b.dataset.id,'update');
 
 // Tab-local draft recovery. Only operation groups are stored, never a shadow published graph.
-let workspaceKey='';
+let workspaceKey='', previousWorkspaceKey='';
 function cacheModel(m){
   if(!workspaceKey)return;
   try{
@@ -40,7 +40,7 @@ async function restoreModels(){
   for(const o of readyScopes()){
     const key=workspaceKey+o.id;
     try{
-      const previous=key.replace(/^knowknow-draft\//,'legacy-draft/');
+      const previous=previousWorkspaceKey+o.id;
       if(sessionStorage.getItem(previous)!==null){
         if(sessionStorage.getItem(key)===null)sessionStorage.setItem(key,sessionStorage.getItem(previous));
         sessionStorage.removeItem(previous);
