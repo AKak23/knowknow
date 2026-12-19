@@ -17,5 +17,6 @@ jobs:
           python-version: '3.12'
       - run: python -B run.py --check
       - run: python -B -m unittest discover -s tests -p 'test_*.py'
+      - run: python -B -m scripts.check_startup
       - run: python -B -m scripts.probe_delivery_v1
       - run: for f in web/js/*.js tests/*.cjs; do node --check "$f" || exit 1; done
