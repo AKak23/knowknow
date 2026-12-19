@@ -18,9 +18,15 @@ function makeBuildReview(d) {
     d.facts.length ? d.facts.length+' 条候选事实。全部通过将开放来源原文，部分发布仅开放已选事实的独立片段。' : '未提取到关系，确认后将开放材料原文检索。';
   return {api:'review-decision',payload:{proposal:d.proposal,revision:d.revision,owner:d.base?d.owner:null},
     title:'待核对 · '+d.name+' · '+change,detail:origin+notice+count+' 关联项目：'+(projects.join('、')||'未归属')+'。',
-    warnings:!!d.policyWarnings?.length,facts:d.facts,lines:d.lines,docs:d.docs,selected:d.facts.flatMap((f,i)=>f.policy&&d.policyWarnings?.length?[]:[i]),previous:d.previous};
+    coverage:d.policyCoverage,warnings:!!d.policyWarnings?.length,facts:d.facts,lines:d.lines,docs:d.docs,selected:d.facts.flatMap((f,i)=>f.policy&&d.policyWarnings?.length?[]:[i]),previous:d.previous};
 }
 function reviewSources(r) {
+  const coverage=new Map((r.coverage||[]).map(item=>[item.doc,item]));
+  const note=id=>{
+    const row=coverage.get(id);
+    if(!row)return '';
+    return ' · '+row.extracted+' 条已识别'+(row.unresolved?' · '+row.unresolved+' 条待核实':'');
+  };
   const source = id=>{
     const c=CHUNKS[id];
     return c ? '<details><summary>'+esc(chunkTitle(id))+'</summary><p>'+esc(c.quote||c.text||'')+'</p></details>' : '原文不可用';
@@ -28,7 +34,7 @@ function reviewSources(r) {
   return (r.lines ? '<details><summary>核对概念、实例和关系</summary><ol>'+
     r.lines.map(l=>'<li>'+esc(l.text)+l.chunks.map(source).join('')+'</li>').join('')+'</ol></details>' : '')+
     '<details><summary>来源材料 · '+r.docs.length+' 份</summary>'+
-    r.docs.map(id=>{const d=docById(id);return d?'<details><summary>'+esc(d.name)+'</summary>'+
+    r.docs.map(id=>{const d=docById(id);return d?'<details><summary>'+esc(d.name)+esc(note(id))+'</summary>'+
       d.chunks.map(c=>source(c.id)).join('')+'</details>':'来源已删除';}).join('')+'</details>';
 }
 function reviewReceipt(info) {

@@ -72,6 +72,11 @@ class Policies(unittest.TestCase):
         self.assertIn('未编号', result['sections'][0]['text'])
         self.assertEqual({r['quote'] for r in result['sections'][0]['refs']}, {GROUP,NOTICE.splitlines()[1]})
 
+    def test_title_does_not_duplicate_a_numbered_notice(self):
+        review = self.stage(GROUP, '关于家宽起费的补充通知\n'+LOCAL)
+        self.assertEqual(review['policyWarnings'], [])
+        self.assertEqual([r['extracted'] for r in review['policyCoverage']], [1,1])
+
     def test_unresolved_notice_cannot_pass_silently(self):
         for value in [NOTICE.replace('6月1日','6月31日'), NOTICE.replace('G1','G2'),
                       NOTICE.replace('广西','江苏'), NOTICE.replace('开始计费','暂不开始计费'),

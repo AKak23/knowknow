@@ -105,6 +105,11 @@ def notice_regions(text):
         return []
     if not re.search('起费|计费|收费', text):
         return []
+    # A title above an already numbered clause is not a second rule.
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    if lines and lines[0].endswith('补充通知') and len(lines)>1 and all(
+            START.match(line) or ARTICLE_START.match(line) for line in lines[1:]):
+        return []
     return [r for r in REGIONS if r in text]
 
 
