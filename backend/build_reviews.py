@@ -155,6 +155,15 @@ class BuildReviews(ReviewProvider):
         else:
             rules = []
         if rules:
+            by_chunk = {}
+            for rule in rules:
+                by_chunk.setdefault(rule['chunk'], []).append(rule)
+            result['policyCoverage'] = []
+            for key in spec['docs']:
+                source = self.db.execute('SELECT data FROM docs WHERE id=?', (key,)).fetchone()
+                items = [r for c in json.loads(source[0])['chunks'] for r in by_chunk.get(c['id'], [])] if source else []
+                result['policyCoverage'].append(dict(doc=key, extracted=sum('error' not in r for r in items),
+                                                      unresolved=sum('error' in r for r in items)))
             result['policyWarnings'] = policy_rules.problems(rules)
         if row['status']=='NO_CHANGE':
             result['facts'] = []

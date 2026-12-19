@@ -14,6 +14,10 @@ REVISION = '广西细则〔GX2〕依据〔G1〕，自2026年6月1日起，家庭
 QUESTION = '2026年6月1日广西个人家宽什么时候开始计费？'
 
 
+NOTICE = ('关于个人家宽起费的补充通知\n根据集团通则〔G1〕的授权，广西分公司对个人客户家庭宽带业务作如下调整。'
+          '自2026年6月1日起，用户激活后的次日开始计费。')
+
+
 class Policies(unittest.TestCase):
     def setUp(self):
         tmp = TemporaryDirectory()
@@ -56,6 +60,40 @@ class Policies(unittest.TestCase):
 
     def codes(self, answer):
         return [x['code'] for x in answer['policyDecision']['choices']]
+
+    def test_local_notice_preserves_literal_and_boundaries(self):
+        review = self.stage(GROUP, NOTICE)
+        self.assertEqual([i['extracted'] for i in review['policyCoverage']], [1,1])
+        owner = self.decide(review)['id']
+        self.assertEqual(self.codes(self.ask(owner, QUESTION.replace('6月1日','5月31日'))), ['G1'])
+        self.assertEqual(self.codes(self.ask(owner, QUESTION.replace('广西','广东'))), ['G1'])
+        result = self.ask(owner)
+        self.assertEqual(result['policyDecision']['choices'][0]['value'], '激活次日')
+        self.assertIn('未编号', result['sections'][0]['text'])
+        self.assertEqual({r['quote'] for r in result['sections'][0]['refs']}, {GROUP,NOTICE.splitlines()[1]})
+
+    def test_unresolved_notice_cannot_pass_silently(self):
+        for value in [NOTICE.replace('6月1日','6月31日'), NOTICE.replace('G1','G2'),
+                      NOTICE.replace('广西','江苏'), NOTICE.replace('开始计费','暂不开始计费'),
+                      NOTICE.replace('个人客户','企业客户'), NOTICE+'特殊客户除外。']:
+            with self.subTest(value=value):
+                review = self.stage(GROUP, value)
+                self.assertTrue(review['policyWarnings'])
+                with self.assertRaises(store.Conflict):
+                    self.decide(review)
+
+    def test_unreviewed_notice_in_legacy_version_blocks_conclusive_group_fallback(self):
+        owner = self.publish(GROUP, NOTICE)
+        with store.connection(self.path) as db, patch.object(vector_index,'search',return_value={}):
+            info, graph = store.published(db,owner)
+            graph['policies'] = [r for r in graph['policies'] if not r['region']]
+            answer = retrieval.query(db, dict(scopes=[owner], question=QUESTION), {owner:(info,graph)})
+            self.assertEqual(answer['policyDecision']['status'], 'clarify')
+            self.assertEqual(self.codes(answer), [])
+            self.assertIn('尚未核实',answer['sections'][0]['text'])
+            self.assertEqual(len(answer['sections'][0]['refs']),2)
+            explicit = retrieval.query(db, dict(scopes=[owner],question='按集团通则，2026年6月2日个人家宽何时起费？'), {owner:(info,graph)})
+            self.assertEqual(self.codes(explicit),['G1'])
 
     def test_dates_aliases_explicit_group_and_same_chunk_quotes(self):
         owner = self.publish(GROUP + LOCAL + REVISION)

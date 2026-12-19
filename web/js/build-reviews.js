@@ -11,7 +11,9 @@ function makeBuildReview(d) {
   const origin = {'gateway-failed':'模型不可用，已使用本地规则。',unconfigured:'未配置模型，已使用本地规则。',
     'reviewed-fallback':'模型网关访问失败，候选来自家庭宽带模板，上传材料仅作为检索来源。',service:'来自本机构建服务。'}[d.source] || '';
   const warnings = d.policyWarnings?.length ? '整批核对发现问题，请暂缓相关条款。'+d.policyWarnings.join('。')+'。' : '';
-  const notice = warnings + (d.previous?'同时包含本会话之前的试用修改。':'');
+  const coverage = d.policyCoverage?.length ? '本次 '+d.policyCoverage.length+' 份材料中，'+
+    d.policyCoverage.filter(x=>x.extracted).length+' 份识别到条款，'+d.policyCoverage.filter(x=>x.unresolved).length+' 份需核实原文。' : '';
+  const notice = coverage + warnings + (d.previous?'同时包含本会话之前的试用修改。':'');
   const count = d.lines ? d.instances+' 个实例、'+d.relations+' 条关系，请整体核对并确认来源原文可检索。' :
     d.facts.length ? d.facts.length+' 条候选事实。全部通过将开放来源原文，部分发布仅开放已选事实的独立片段。' : '未提取到关系，确认后将开放材料原文检索。';
   return {api:'review-decision',payload:{proposal:d.proposal,revision:d.revision,owner:d.base?d.owner:null},

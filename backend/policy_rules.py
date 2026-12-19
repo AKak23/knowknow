@@ -88,10 +88,57 @@ def describe(rule):
     return f"{rule['code']} · {scope} · {rule['start']} 至 {rule['end'] or '未注明'} · {authority}{change}"
 
 
+# Only accept a complete, unqualified adjustment in one continuous passage.
+# The descriptive key is not a document number and cannot grant authority.
+NOTICE = re.compile(
+    rf'(?:根据|依据)集团(?:通则|规范|规定)[〔【](?P<parent>{CODE})[〕】](?:的)?授权[，,]'
+    r'(?P<region>' + '|'.join(REGIONS) + r')(?:省|市|自治区)?(?:分公司|公司)'
+    r'对(?P<audience>个人客户|企业客户|政企客户|新客户|老客户)'
+    r'(?P<service>[\w·]{2,24}?)业务(?:作|做)如下调整[。：:]'
+    rf'自(?P<start>{DAY})起[，,](?:用户)?(?P<event>激活|开通|竣工|签收|验收)(?:后(?:的)?)?'
+    r'(?P<offset>次日|当日)开始(?:计费|收费)[。.]?'
+)
+
+
+def notice_regions(text):
+    if not re.search('补充通知|如下调整|分公司.{0,30}(?:授权|修订|调整|例外)', text):
+        return []
+    if not re.search('起费|计费|收费', text):
+        return []
+    return [r for r in REGIONS if r in text]
+
+
+def local_notice(text, regions):
+    lines = text.strip().splitlines()
+    quote = text.strip()
+    if (len(lines) > 1 and re.fullmatch(r'关于[^。]{1,80}补充通知', lines[0].strip())
+            and not re.search('除外|例外|仅|暂|不|特殊|试行|征求意见|草案', lines[0])):
+        quote = quote[len(lines[0]):].strip()
+    match = NOTICE.fullmatch(re.sub(r'\s+', '', quote))
+    if match and len(regions) == 1:
+        try:
+            start = iso(match['start'])
+        except ValueError:
+            pass
+        else:
+            return quote, dict(code=f"{match['region']}补充通知（未编号，{start}，依据{match['parent']}）",
+                               parent=match['parent'], region=match['region'], service=match['service'],
+                               audience=match['audience'], topic='起费时间', value=match['event']+match['offset'],
+                               start=start, end='', alias='', replaces='', delegates=[])
+    return text.strip(), dict(code='、'.join(regions)+'补充通知', error='未能核实地方计费调整，请核对原文、授权、日期、对象及例外条件')
+
+
 def candidates(docs):
     for doc in docs:
         for chunk in doc['chunks']:
             text = chunk.get('quote') or chunk.get('text', '')
+            regions = notice_regions(text)
+            if regions:
+                quote, rule = local_notice(text, regions)
+                yield dict(a=describe(rule), aType=rule.get('value','暂缓'), quote=quote,
+                           chunk=chunk['id'], policy=rule)
+                if not rule.get('error'):
+                    continue
             for line in re.findall(r'[^。\n]+。?', text):
                 quote = line.strip()
                 header = START.match(quote) or ARTICLE_START.match(quote)
