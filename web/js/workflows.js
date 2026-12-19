@@ -474,14 +474,17 @@ ACTIONS['trial-turn'] = (b) => {
   $('#trial-form').onsubmit = async (e) => {
     e.preventDefault();
     try {
+      const chat=chatOf(t.id);
+      const context={chat:chat?.id,project:chat?.project||null};
       const r = await api('trial', {
+        ...context,
         proposal:t.review.payload.proposal, revision:t.review.payload.revision,
         selected: t.review.selected,
         question: e.target.elements.q.value,
       });
       const format=a=>[...(a.sections||[]).map(s=>s.text),...a.results.map(x=>(x.labels||[]).join(' → ')+' '+x.excerpt)].join('\n')||a.summary||'未找到相关依据';
       const owner=t.review.payload.owner;
-      const live=owner&&await api('query',{question:e.target.elements.q.value,scopes:[owner],trialMethod:{format:'brief'}});
+      const live=owner&&await api('query',{...context,question:e.target.elements.q.value,scopes:[owner],trialMethod:{format:'brief'}});
       const output=$('#trial-result');
       if(output)output.textContent=(live?'正式版 v'+live.versions[owner]+'\n'+format(live)+'\n\n':'')+'候选版\n'+format(r);
     } catch (err) {

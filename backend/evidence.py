@@ -77,6 +77,69 @@ def include(db, graph, docs, facts, selected, *, restricted=False):
     return [row for i, row in enumerate(facts) if i in chosen]
 
 
+def project_for_request(db, data):
+    """A persisted conversation owns its project, even for clients omitting it."""
+    project = data.get('project') or None
+    if data.get('chat'):
+        row = db.execute("SELECT data FROM records WHERE kind='chat' AND id=?", (data['chat'],)).fetchone()
+        if row:
+            saved = json.loads(row[0]).get('project') or None
+            if 'project' in data and saved != project:
+                raise store.Conflict('会话归属已变化，请刷新后再提问')
+            return saved
+    return project
+
+
+def project_snapshot(db, owner, snapshot, project, docs):
+    """Restrict paths and facts before ranking, without editing the original version."""
+    if not project:
+        return snapshot
+    info, graph = snapshot
+    row = db.execute("SELECT data FROM records WHERE kind='ontology-projects' AND id=?", (owner,)).fetchone()
+    membership = json.loads(row[0]) if row else None
+    assigned = project in membership if membership is not None else None
+    keys = [k for k in graph['docs'] if k in docs and assigned is not False]
+    if not keys and (not assigned or graph['docs']):
+        return info, dict(docs=[], evidence={}, concepts=[], instances=[], schema=[], edges=[], policies=[])
+    if len(keys) == len(graph['docs']):
+        return snapshot
+    manifest = {k: [c['id'] for c in chunks(db, graph, k)] for k in keys}
+    visible = {cid for ids in manifest.values() for cid in ids}
+    def keep(items):
+        for item in items:
+            refs = [cid for cid in item.get('chunks', []) if cid in visible]
+            if refs or not item.get('chunks') and (item.get('manual') or item.get('imported')):
+                yield dict(item, chunks=refs)
+    edges = list(keep(graph['edges']))
+    needed = {e[k] for e in edges for k in ('source', 'target')}
+    # Some rule-based graphs bind only the edge. Retain endpoints for navigation,
+    # but never expose properties with no in-project support on a mixed graph.
+    def supported(items, endpoints):
+        for node in items:
+            refs = [cid for cid in node.get('chunks', []) if cid in visible]
+            fields = {k: [cid for cid in ids if cid in visible] for k, ids in node.get('propChunks', {}).items()
+                      if visible.intersection(ids)}
+            if not (refs or fields or node['id'] in endpoints or node.get('manual') and not node.get('chunks')):
+                continue
+            props = {k: v for k,v in node.get('props', {}).items() if k in fields or k in node.get('editedProps', [])}
+            clean = dict(node, chunks=refs, props=props, propChunks=fields)
+            if not refs and not node.get('manual'):
+                clean.update({'def':'', 'attrs':[], 'aliases':[]})
+            yield clean
+    instances = list(supported(graph['instances'], needed))
+    concepts = list(supported(graph['concepts'], {n.get('concept') for n in instances}))
+    types = {c['id'] for c in concepts}
+    schema = [e for e in keep(graph['schema']) if e['source'] in types and e['target'] in types]
+    policies = [r for r in graph.get('policies', []) if r['chunk'] in visible]
+    return info, dict(graph, docs=keys, evidence=manifest, policies=policies, instances=instances,
+                      concepts=concepts, edges=edges, schema=schema)
+
+
+def scope_stamp(project, graphs):
+    if project:
+        return hashlib.sha256(store.dumps([project, [g['docs'] for _,g in graphs]]).encode()).hexdigest()
+
+
 def published_documents(db, docs, project=None):
     """Intersect the requested files with current published graphs and their manifests."""
     allowed = {}

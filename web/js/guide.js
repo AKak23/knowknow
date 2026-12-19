@@ -75,7 +75,7 @@ Object.assign(ACTIONS,{
   'compare-retrieval':b=>lockedButton(b,async()=>{
     const t=turnFor(b), [[owner,version]]=Object.entries(t.answer.versions);
     const question=t.answer.contextQuery||t.q;
-    const result=await api('compare-retrieval',{owner,version,question});
+    const result=await api('compare-retrieval',{owner,version,question,project:t.answer.project||null,chat:chatOf(t.id)?.id});
     const labels={text:'词项',dense:'向量',rrf:'词项 + 向量',graph:'加入图谱',ontology:'加入适用条款'};
     modal('检索对照 · v'+version,`<p>${esc(question)}</p>
       <p class="muted sm">同一版本、同一问题，各取前三段。展开查看原文。排名仅反映召回顺序，业务判断请核对条款。</p>

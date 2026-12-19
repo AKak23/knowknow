@@ -202,9 +202,12 @@ def query(db, body, snapshots=None):
     model_graph=False
     cfg = vector_index.config()
     notices = []
+    project = evidence.project_for_request(db, body)
+    docs = project_documents(db, project) if project else None
     selected = {}
     for owner in scopes:
         snapshot=(snapshots or {}).get(owner) or published(db,owner)
+        snapshot=evidence.project_snapshot(db, owner, snapshot, project, docs)
         selected[owner]=snapshot
         _,graph=snapshot
         try:
@@ -330,6 +333,8 @@ def query(db, body, snapshots=None):
             summary.append('在命中路径中共同出现的实例有'+'、'.join(sorted(shared))+'。' if shared else '这些本体的命中路径中没有同名实例。')
     answer = dict(results=results, versions=versions, fields=fields, summary=' '.join(summary),
                   modelGraph=model_graph, vectorModel=cfg['model'], vectorNotice='；'.join(dict.fromkeys(notices)))
+    if project:
+        answer.update(project=project, scopeStamp=evidence.scope_stamp(project, selected.values()))
     return policy_retrieval.apply(db, q, selected, answer)
 
 
@@ -369,6 +374,9 @@ def compare_published(db, data):
     """Compare rankings over one version's evidence. Never expand to the project."""
     owner = data['owner']
     info, graph = published(db, owner, data['version'])
+    project = evidence.project_for_request(db, data)
+    if project:
+        info, graph = evidence.project_snapshot(db, owner, (info, graph), project, project_documents(db, project))
     docs = {k: dict(chunks=evidence.chunks(db, graph, k)) for k in graph['docs']}
     ranking = rank_documents(db, docs, dict(question=data['question'], limit=vector_index.config()['top_k']))
     body = dict(question=data['question'], scopes=[owner])

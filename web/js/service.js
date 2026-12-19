@@ -585,7 +585,7 @@ async function ask(q, o = {}) {
   try {
     const drafts = Object.fromEntries(refs.map(id=>[id,draftFor(chat,id)?.id]).filter(([,id])=>id));
     await storeChat(chat);
-    const response = await queryWithProgress({question:q,scopes:refs,chat:chat.id,drafts,agent:turn.agent,agentVersion:turn.agentVersion,previewEvidence:true},controller.signal,progress.update)
+    const response = await queryWithProgress({question:q,scopes:refs,chat:chat.id,project:chat.project||null,drafts,agent:turn.agent,agentVersion:turn.agentVersion,previewEvidence:true},controller.signal,progress.update)
       .catch(progress.fallback);
     if (!CHATS.includes(chat)) return;
     turn.answer=response;

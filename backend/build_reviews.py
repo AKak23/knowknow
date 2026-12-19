@@ -197,7 +197,8 @@ class BuildReviews(ReviewProvider):
         row = self.checked(details['proposal'], details['revision'], details)
         info, graph, _, _ = self.compile(row, details)
         owner = info['id']
-        return retrieval.query(self.db, dict(scopes=[owner], question=details['question']), {owner:(info,graph)})
+        return retrieval.query(self.db, dict(scopes=[owner], question=details['question'],
+                                           project=evidence.project_for_request(self.db, details)), {owner:(info,graph)})
 
     def decide(self, item_id, *, revision, action, details=None):
         self._apply(item_id, revision, action, details or {})

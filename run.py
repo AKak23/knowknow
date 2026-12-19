@@ -197,6 +197,7 @@ class Handler(BaseHTTPRequestHandler):
                 elif post and path=='/api/query':
                     if self.headers.get('Accept') == 'application/x-ndjson':
                         self.start_query_stream()
+                    data['project']=evidence.project_for_request(db,data)
                     self.query_progress('context')
                     private=chat_updates.snapshots(db,data.get('chat'),data['scopes'],data.get('drafts')) if data.get('chat') else {}
                     query,history=chat_context.prepare(db,data,private)
@@ -258,7 +259,7 @@ class Handler(BaseHTTPRequestHandler):
                     result['source']='checked-ratio'
                 else:
                     result['source']=synthesize(data['question'],result,timeout=60,history=history,progress=self.query_progress)
-                if result['source']=='gateway-failed' and self.server.jobs.use_demos and not private and not data.get('drafts'):
+                if result['source']=='gateway-failed' and self.server.jobs.use_demos and not private and not data.get('drafts') and not data.get('project'):
                     from backend.demo_support import preset_answer
                     with store.connection(self.server.db) as db:
                         backup=preset_answer(db,query,data['scopes'])

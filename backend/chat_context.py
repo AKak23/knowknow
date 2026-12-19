@@ -2,7 +2,7 @@
 import json
 import re
 
-from . import policy_query, retrieval, store
+from . import evidence, policy_query, retrieval, store
 
 
 REFERENCE = re.compile(r'它(?:们)?|上述|上(?:一|面)(?:条|轮|个|项|的)?|刚才|前者|后者|这些|其中|^那|继续|具体(?:呢|点|说|说明)|详细(?:点|说明|说)|(?:用|按|整理成|做成).{0,5}表格|呢[？?]?$')
@@ -17,6 +17,11 @@ def prepare(db, request, private):
         return question, []
     scopes = request['scopes']
     graphs = [private.get(owner) or store.published(db, owner) for owner in scopes]
+    project = evidence.project_for_request(db, request)
+    if project:
+        docs = store.project_documents(db, project)
+        graphs = [evidence.project_snapshot(db, k, snap, project, docs) for k, snap in zip(scopes, graphs)]
+    stamp = evidence.scope_stamp(project, graphs)
     versions = {owner: info['version'] for owner, (info, _) in zip(scopes, graphs)}
     dataset = '+'.join(request.get('drafts', {}).get(owner, owner) for owner in scopes)
     history = []
@@ -25,6 +30,8 @@ def prepare(db, request, private):
         answer = turn.get('answer')
         if not answer:
             continue
+        if answer.get('project') != project or answer.get('scopeStamp') != stamp:
+            break
         if turn.get('ds') != dataset or answer.get('versions') != versions:
             break
         if not history:

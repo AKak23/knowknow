@@ -271,6 +271,26 @@ let browser,page;
   assert.match(await el('#dlg').innerText(),/墨玉引擎/);
   await close();
   console.log('Verified interleaved groups, original indices, five published edges and one deferred edge');
+  const mixedOwner=savedMixed.ontologies.find(o=>o.name==='交错分组验收').id;
+  const docByChunk=id=>savedMixed.docs.find(d=>d.chunks.some(c=>c.id===id)).id;
+  await page.evaluate(async({owner,first,second})=>{
+    for(const id of ['test_a','test_b'])await persist('project',id,{id,name:id});
+    await persist('membership',first,['test_a']);
+    await persist('membership',second,['test_b']);
+    await persist('ontology-projects',owner,['test_a','test_b']);
+    await refresh();
+    newChat('test_a',{scope:owner});
+  },{owner:mixedOwner,first:docByChunk(mixed.facts[0].chunk),second:docByChunk(mixed.facts[1].chunk)});
+  const scopedQuery=page.waitForResponse(r=>r.url().endsWith('/api/query'));
+  await submit('杉海系统依赖什么？');
+  const scoped=await scopedQuery;
+  assert.equal(scoped.request().postDataJSON().project,'test_a');
+  const lines=(await scoped.text()).trim().split('\n').map(x=>JSON.parse(x));
+  assert.equal(lines.at(-1).answer.project,'test_a');
+  assert.ok(!JSON.stringify(lines).includes(mixed.facts[1].chunk));
+  assert.ok(!JSON.stringify(lines).includes('赤星网关'));
+  await page.waitForFunction(()=>!STATE.busy);
+  console.log('Verified shared ontology stays within originating project, including streamed previews');
   // Hold two loopback job status replies, then finish one and fail the other.
   // A real local review supplies the first result. No model runs here.
   let release;
